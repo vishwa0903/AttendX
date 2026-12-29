@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="theme-color" content="#071D16"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>AttendX | Personal Attendance</title><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css"></head>
+<body>
+<div id="app"></div>
+<dialog id="dialog"><div id="dialogContent"></div></dialog>
+<div id="toast" role="status"></div>
+<script src="app.js"></script>
+<script>if("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("./sw.js").catch(()=>{});</script>
+
+</body></html>
