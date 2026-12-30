@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     pendingWorkbook = bytes;
                     Intent save = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
-                    save.setType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+                    save.setType(name.endsWith(".json") ? "application/json" : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
                     save.putExtra(Intent.EXTRA_TITLE, name);
                     try { startActivityForResult(save, SAVE); }
                     catch (Exception e) { pendingWorkbook = null; toast("Could not open file picker"); }
@@ -101,7 +101,7 @@ public class MainActivity extends Activity {
                 try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
                     if (out == null) throw new Exception();
                     out.write(pendingWorkbook);
-                    toast("Excel file saved");
+                    toast("File saved");
                 } catch (Exception e) { toast("Could not save Excel file"); }
             }
             pendingWorkbook = null;

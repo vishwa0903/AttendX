@@ -285,3 +285,75 @@ img.brandmark{display:block;object-fit:cover;border-radius:12px;background:#071d
  nav button .ico{width:20px;height:20px}
  main{padding-bottom:calc(88px + env(safe-area-inset-bottom))}
 }
+
+/* Light appearance */
+:root[data-theme="light"]{
+ color-scheme:light;--night:#eef7f1;--deep:#e0f0e6;--forest:#cce7d6;
+ --green:#28734e;--mint:#287b56;--pale:#194b33;--text:#103c29;
+ --muted:#486c58;--line:#b4d4c0;--surface:#e3f2e8;--shadow:0 8px 24px #174d3814;
+}
+[data-theme="light"] body{
+ background-color:#eef7f1;background-image:
+ radial-gradient(ellipse at 90% 25%,#b9dfc744,transparent 45%),
+ linear-gradient(#39895e12 1px,transparent 1px),linear-gradient(90deg,#39895e12 1px,transparent 1px);
+}
+[data-theme="light"] aside{background:linear-gradient(160deg,#dcefe3,#eef7f1 80%);border-color:var(--line)}
+[data-theme="light"] nav button.active{background:#c4e6d0;color:#174d38;box-shadow:none}
+[data-theme="light"] .card,[data-theme="light"] .panel,[data-theme="light"] .project-card,
+[data-theme="light"] .login-card,[data-theme="light"] .tracker-card,
+[data-theme="light"] .attendance-setup,[data-theme="light"] .dashboard-panel{
+ background:linear-gradient(150deg,#ffffff,#e4f2e8);border-color:var(--line);box-shadow:var(--shadow)
+}
+[data-theme="light"] .hero,[data-theme="light"] .academic-banner,[data-theme="light"] .project-percentage,
+[data-theme="light"] dialog{background:linear-gradient(135deg,#e0f2e5,#f8fcf9);border-color:var(--line)}
+[data-theme="light"] .hero p,[data-theme="light"] .hero .eyebrow,[data-theme="light"] .ring small{color:var(--muted)}
+[data-theme="light"] .ringinner,[data-theme="light"] .mini-ring b{background:#edf8f0;color:var(--text)}
+[data-theme="light"] .secondary,[data-theme="light"] .edit,[data-theme="light"] .close,
+[data-theme="light"] .step-button,[data-theme="light"] .tool-btn,[data-theme="light"] .camera-option,
+[data-theme="light"] .evidence-link,[data-theme="light"] .export-subject,
+[data-theme="light"] .category-chip,[data-theme="light"] .quick-controls button,[data-theme="light"] .day-step button{
+ background:#dcefe2;color:#174d38;border-color:#a1c8ae
+}
+[data-theme="light"] .primary,[data-theme="light"] .category-chip.selected{color:#103725}
+[data-theme="light"] input,[data-theme="light"] select,[data-theme="light"] textarea{
+ background:#fff;color:#153e2a;border-color:#a5c9b2
+}
+[data-theme="light"] label,[data-theme="light"] .field-title,[data-theme="light"] .step-field>label,
+[data-theme="light"] .form-section>label{color:#345e46}
+[data-theme="light"] .stepper,[data-theme="light"] .routine-box,[data-theme="light"] .off-toggle,
+[data-theme="light"] .subject-calendar,[data-theme="light"] .tracker-tabs,[data-theme="light"] .category-create,
+[data-theme="light"] .profile-menu,[data-theme="light"] .step-value,[data-theme="light"] .day{
+ background:#e1f0e6;border-color:var(--line);color:var(--pale)
+}
+[data-theme="light"] .step-value input,[data-theme="light"] .day-step input{background:transparent}
+[data-theme="light"] .step-name,[data-theme="light"] .textbtn,[data-theme="light"] .backlink,
+[data-theme="light"] .all-holidays summary,[data-theme="light"] .working-number{color:#246b46}
+[data-theme="light"] .routine-box summary,[data-theme="light"] .routine-box summary small{color:#76591b}
+[data-theme="light"] .tracker-card.below{background:#fff3ed;border-color:#e3b7a7}
+[data-theme="light"] .below .mini-ring b{background:#fff3ed}
+[data-theme="light"] .tracker-date span,[data-theme="light"] .tracker-badges span,[data-theme="light"] .subject-type,
+[data-theme="light"] .tag,[data-theme="light"] .time-badge{background:#d5ecdd;color:#23583a;border-color:#a7cdb4}
+[data-theme="light"] .present{color:#20713e}
+[data-theme="light"] .absent,[data-theme="light"] .target-warning,[data-theme="light"] .tracker-badges .missed{color:#a13d2b}
+[data-theme="light"] .mixed{color:#805810}
+[data-theme="light"] .tracker-badges .required,[data-theme="light"] .off,[data-theme="light"] .overview-stats b.off{color:#426570}
+[data-theme="light"] .calendar-grid .day.selected,[data-theme="light"] .tracker-tabs button.active{background:#2e7d5b;color:#fff}
+[data-theme="light"] .calendar-grid .day.weekly-off,[data-theme="light"] .calendar-grid .day.session-holiday:not(.college-holiday),
+[data-theme="light"] .weekly-notice{background:#f1edd9;color:#655522;border-color:#d7c995}
+[data-theme="light"] .calendar-grid .day.college-holiday,[data-theme="light"] .festival-notice{background:#f5e4f0;color:#713d63;border-color:#d3a9c8}
+[data-theme="light"] .holiday-reason,[data-theme="light"] .academic-off-note,[data-theme="light"] .subject-day.holiday{
+ background:#eee4fa;color:#57377f;border-color:#c6afe3
+}
+[data-theme="light"] .holiday-reason p{color:#57377f}
+[data-theme="light"] .subject-day.present{background:#c5ead1;color:#175432}
+[data-theme="light"] .subject-day.absent,[data-theme="light"] .tag.absent{background:#f9dcd3;color:#8b3323}
+[data-theme="light"] .subject-day.mixed{background:#f6e5bd;color:#704d13}
+[data-theme="light"] .subject-day.off,[data-theme="light"] .off-tag,[data-theme="light"] .holiday-icon{background:#d9e8ed;color:#35515a}
+[data-theme="light"] .danger{background:#fae2d8;color:#8c3525;border-color:#d3a498}
+[data-theme="light"] .profile-menu button:hover,[data-theme="light"] .profile-menu button:focus-visible{background:#cce7d6}
+[data-theme="light"] .dashboard-decoration{opacity:.86}
+[data-theme="light"] .dashboard-view:before{background:radial-gradient(ellipse at 85% 75%,#b7dfc344,transparent 52%)}
+[data-theme="light"] .dashboard-view:after{opacity:.65}
+@media(max-width:760px){
+ [data-theme="light"] nav{background:linear-gradient(#e8f5ec,#d9eddf);border-color:var(--line)}
+}

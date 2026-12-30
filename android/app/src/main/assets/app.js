@@ -1,3 +1,19 @@
+// Appearance is saved on this device.
+const themeKey='attendx-theme-v1';
+function applyTheme(theme){
+ document.documentElement.dataset.theme=theme==='light'?'light':'dark';
+}
+let currentTheme='dark';
+try{currentTheme=localStorage.getItem(themeKey)||'dark'}catch{}
+applyTheme(currentTheme);
+function toggleTheme(){
+ currentTheme=document.documentElement.dataset.theme==='light'?'dark':'light';
+ applyTheme(currentTheme);
+ try{localStorage.setItem(themeKey,currentTheme)}catch{}
+ closeProfileMenu();
+ toast(currentTheme==='light'?'Light mode enabled':'Dark mode enabled');
+}
+
 const app=document.querySelector('#app'), dialog=document.querySelector('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -143,7 +159,7 @@ function closeProfileMenu(){
 function toggleProfileMenu(button){
  const open=!!document.querySelector('#profileMenu');closeProfileMenu();if(open)return;
  const menu=document.createElement('div');menu.id='profileMenu';menu.className='profile-menu';
- menu.innerHTML=`<div class="profile-menu-email">${esc(email)}</div><button type="button" data-action="logout">Sign out</button>`;
+ menu.innerHTML=`<div class="profile-menu-email">${esc(email)}</div><button type="button" data-action="toggle-theme">${currentTheme==='light'?'Switch to dark mode':'Switch to light mode'}</button><button type="button" data-action="export-backup">Export backup</button><button type="button" data-action="restore-backup">Restore backup</button><button type="button" data-action="logout">Sign out</button>`;
  document.body.appendChild(menu);
  const rect=button.getBoundingClientRect(),width=230;
  menu.style.left=Math.max(8,Math.min(rect.right-width,window.innerWidth-width-8))+'px';
@@ -755,6 +771,9 @@ document.addEventListener('click',e=>{
  if(a.startsWith('go-')){page=a.slice(3);render();return}
  if(a==='close'){dialog.close();if(page==='add-attendance')refreshCategoryPicker();return}
  if(a==='profile-menu'){toggleProfileMenu(b);return}
+ if(a==='toggle-theme')return toggleTheme();
+ if(a==='export-backup')return exportBackup();
+ if(a==='restore-backup')return showRestore();
  if(a==='logout'){closeProfileMenu();email='';write('attendly-current-v1','');try{localStorage.removeItem('attendly-student-email-v1')}catch{}page='login';render();return}
  if(a==='delete-subject'){
   const p=project(),sub=p?.subjects.find(s=>s.id===b.dataset.id);if(!p||!sub)return;
@@ -924,3 +943,54 @@ document.addEventListener('click',e=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeProfileMenu()});
 
 document.addEventListener('change',e=>{if(e.target.id==='routineUpload')saveRoutineImage(e.target.files[0])});
+
+function blobBase64(blob){
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(blob)});
+}
+async function exportBackup(){
+ closeProfileMenu();
+ try{
+  const data=JSON.parse(JSON.stringify(profile())),refs=[data.routineImage,...data.projects.flatMap(p=>[...(p.notes||[]).map(n=>n.attachment)])].filter(Boolean);
+  const files={};
+  for(const ref of refs){
+   if(files[ref.id])continue;
+   const blob=await attachmentOp('readonly',ref.id);
+   if(!blob)throw Error('An attachment is missing. Backup was not created.');
+   files[ref.id]={type:blob.type||'application/octet-stream',base64:await blobBase64(blob)};
+  }
+  const json=JSON.stringify({format:'AttendX-backup',version:1,profile:data,files});
+  if(window.AttendXFiles){await blobBase64(new Blob([json],{type:'application/json'})).then(b=>window.AttendXFiles.saveExcel('AttendX-backup.json',b));return}
+  const url=URL.createObjectURL(new Blob([json],{type:'application/json'})),a=document.createElement('a');
+  a.href=url;a.download='AttendX-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ }catch(e){toast(e.message||'Could not create backup.')}
+}
+function showRestore(){
+ closeProfileMenu();
+ document.querySelector('#dialogContent').innerHTML=`<div class="dialog-head"><h2>Restore backup</h2><button class="close" data-action="close">×</button></div>
+ <p>Choose an AttendX backup file. Existing projects with matching IDs will be kept.</p>
+ <label>Backup file<input type="file" id="restoreFile" accept=".json,application/json"></label>`;
+ dialog.showModal();
+ document.querySelector('#restoreFile').onchange=async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{
+   const backup=JSON.parse(await file.text());
+   if(backup.format!=='AttendX-backup'||backup.version!==1||!Array.isArray(backup.profile?.projects))throw Error('Choose a valid AttendX backup.');
+   const incoming=backup.profile.projects.filter(p=>p&&typeof p.id==='string'&&typeof p.name==='string'&&Array.isArray(p.subjects)&&Array.isArray(p.records)&&!profile().projects.some(x=>x.id===p.id));
+   if(!incoming.length){toast('No new projects to restore.');return}
+   if(!confirm('Restore '+incoming.length+' project(s) to this profile?'))return;
+   const mapping=new Map();
+   const refs=[...(backup.profile.routineImage&&!profile().routineImage?[backup.profile.routineImage]:[]),...incoming.flatMap(p=>(p.notes||[]).map(n=>n.attachment))].filter(Boolean);
+   for(const ref of refs){
+    if(mapping.has(ref.id)){ref.id=mapping.get(ref.id);continue}
+    const original=ref.id,entry=backup.files?.[original];if(!entry||typeof entry.base64!=='string')throw Error('Backup attachment is missing.');
+    const binary=atob(entry.base64),bytes=Uint8Array.from(binary,c=>c.charCodeAt(0)),id=uid();
+    await attachmentOp('readwrite',id,new Blob([bytes],{type:entry.type||'application/octet-stream'}));
+    mapping.set(original,id);ref.id=id;
+   }
+   const current=profile();current.projects.push(...incoming);
+   if(!current.routineImage&&backup.profile.routineImage)current.routineImage=backup.profile.routineImage;
+   if(!persist())throw Error('Could not save restored projects.');
+   dialog.close();render();toast('Backup restored.');
+  }catch(err){toast(err.message||'Could not restore backup.')}
+ };
+}

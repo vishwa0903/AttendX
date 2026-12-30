@@ -1,3 +1,19 @@
+// Appearance is saved on this device.
+const themeKey='attendx-theme-v1';
+function applyTheme(theme){
+ document.documentElement.dataset.theme=theme==='light'?'light':'dark';
+}
+let currentTheme='dark';
+try{currentTheme=localStorage.getItem(themeKey)||'dark'}catch{}
+applyTheme(currentTheme);
+function toggleTheme(){
+ currentTheme=document.documentElement.dataset.theme==='light'?'dark':'light';
+ applyTheme(currentTheme);
+ try{localStorage.setItem(themeKey,currentTheme)}catch{}
+ closeProfileMenu();
+ toast(currentTheme==='light'?'Light mode enabled':'Dark mode enabled');
+}
+
 const app=document.querySelector('#app'), dialog=document.querySelector('#dialog');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const key=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
@@ -143,7 +159,7 @@ function closeProfileMenu(){
 function toggleProfileMenu(button){
  const open=!!document.querySelector('#profileMenu');closeProfileMenu();if(open)return;
  const menu=document.createElement('div');menu.id='profileMenu';menu.className='profile-menu';
- menu.innerHTML=`<div class="profile-menu-email">${esc(email)}</div><button type="button" data-action="export-backup">Export backup</button><button type="button" data-action="restore-backup">Restore backup</button><button type="button" data-action="logout">Sign out</button>`;
+ menu.innerHTML=`<div class="profile-menu-email">${esc(email)}</div><button type="button" data-action="toggle-theme">${currentTheme==='light'?'Switch to dark mode':'Switch to light mode'}</button><button type="button" data-action="export-backup">Export backup</button><button type="button" data-action="restore-backup">Restore backup</button><button type="button" data-action="logout">Sign out</button>`;
  document.body.appendChild(menu);
  const rect=button.getBoundingClientRect(),width=230;
  menu.style.left=Math.max(8,Math.min(rect.right-width,window.innerWidth-width-8))+'px';
@@ -752,6 +768,7 @@ document.addEventListener('click',e=>{
  if(a.startsWith('go-')){page=a.slice(3);render();return}
  if(a==='close'){dialog.close();if(page==='add-attendance')refreshCategoryPicker();return}
  if(a==='profile-menu'){toggleProfileMenu(b);return}
+ if(a==='toggle-theme')return toggleTheme();
  if(a==='export-backup')return exportBackup();
  if(a==='restore-backup')return showRestore();
  if(a==='logout'){closeProfileMenu();email='';write('attendly-current-v1','');try{localStorage.removeItem('attendly-student-email-v1')}catch{}page='login';render();return}
