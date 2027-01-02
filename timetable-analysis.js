@@ -2,25 +2,6 @@
 const ttDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const ttNames={mon:0,monday:0,tue:1,tues:1,tuesday:1,wed:2,wednesday:2,thu:3,thur:3,thurs:3,thursday:3,fri:4,friday:4,sat:5,saturday:5,sun:6,sunday:6};
 let ttDraft=null,ttBusy=false,ttText='',ttMessage='',ttDetected=[];
-// Transcribed from the timetable supplied for IV Semester, Section B.
-const ttNitExample=[
- ['A','MAIR45','Probability & Statistics',4,[1,1,1,1,0,0,0]],
- ['B','PRPC15','Kinematics and Dynamics of Machines',4,[0,1,1,1,1,0,0]],
- ['C','PRPC16','Metrology, Quality and Safety',3,[0,0,1,1,1,0,0]],
- ['D','PRPC17','Computer Numerical Control (CNC) Systems',4,[1,0,1,1,1,0,0]],
- ['E','PRPE24','Industry 4.0 (PE-3,4)',3,[1,1,0,0,1,0,0]],
- ['F','PRPE30','Manufacturing of Composite Materials (PE-3,4)',3,[1,1,1,0,0,0,0]],
- ['P','PRLR12','Metrology and CNC Machines Lab',2,[0,0,0,2,0,0,0]],
- ['Q','PRLR13','Machine Drawing (CAD) and Cost Estimation',2,[0,0,0,0,2,0,0]]
-];
-function ttMatchesNitExample(text){
- const upper=String(text||'').toUpperCase();
- return /TIRUCHIRAPPALLI/.test(upper)&&/SECTION\s*B\b/.test(upper)&&
-  ttNitExample.filter(([,code])=>upper.includes(code)).length>=6;
-}
-function ttLoadNitExample(){
- return ttNitExample.map(([slot,code,name,weekly,days])=>({slot,code,name,weekly,days:days.slice()}));
-}
 const ttNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 function ttPlan(p){
  const saved=profile().timetablePlans?.[p.id];
@@ -53,12 +34,13 @@ function ttPanel(){
  <details class="tt-alias"><summary>Subject names on timetable</summary><p>Enter alternative names or course codes, separated by commas.</p>
  ${p.subjects.map(s=>`<label>${esc(s.name)}<input data-tt-alias="${esc(s.id)}" value="${esc(plan.aliases[s.id]||'')}" placeholder="e.g. MA8351, Maths IV"></label>`).join('')}</details>
  <div class="actions"><button class="secondary" data-tt-action="scan" ${ttBusy||!profile().routineImage?'disabled':''}>${ttBusy?'Reading image…':'Scan timetable image'}</button></div>
- <div class="actions"><button class="secondary" data-tt-action="nit-example" ${ttBusy?'disabled':''}>Load NIT Production IV, Section B timetable</button></div>
  <p class="tt-message" role="status">${esc(ttMessage||(!profile().routineImage?'Add a class timetable image above to scan it.':'Review every count after scanning.'))}</p>
  ${ttText?`<details><summary>Recognized text</summary><pre>${esc(ttText)}</pre></details>`:''}
  ${ttDetected.length?`<div class="tt-review"><h3>Detected subjects</h3><p>Review names and weekday counts before adding them. Compare each week total with the timetable.</p>
- ${ttDetected.map((s,i)=>`<div class="tt-review-row"><label>${esc(s.code||s.slot)} · ${s.weekly} listed per week<input data-tt-name="${i}" value="${esc(s.name)}"></label>
- <div class="tt-review-days">${ttDays.map((d,j)=>`<label>${d.slice(0,3)}<input type="number" min="0" max="99" data-tt-detected="${i}" data-day="${j}" value="${s.days[j]}"></label>`).join('')}</div></div>`).join('')}
+ ${ttDetected.map((s,i)=>`<div class="tt-review-row"><label>Subject name<input data-tt-name="${i}" value="${esc(s.name)}"></label>
+ <label>Course code<input data-tt-code="${i}" value="${esc(s.code||'')}"></label>
+ <div class="tt-review-days">${ttDays.map((d,j)=>`<label>${d.slice(0,3)}<input type="number" min="0" max="99" data-tt-detected="${i}" data-day="${j}" value="${s.days[j]}"></label>`).join('')}</div>
+ <small data-tt-review-total="${i}">${s.days.reduce((a,b)=>a+b,0)} counted / ${s.weekly||'?'} listed per week</small></div>`).join('')}
  <button class="primary" data-tt-action="add-detected">Add detected subjects</button></div>`:''}
  <div class="tt-table-wrap"><table class="tt-table"><thead><tr><th>Subject</th>${ttDays.map(d=>`<th>${d.slice(0,3)}</th>`).join('')}<th>Week</th><th>Semester</th></tr></thead>
  <tbody>${p.subjects.map(s=>`<tr><th>${esc(s.name)}</th>${ttDays.map((d,i)=>`<td><input type="number" min="0" max="99" aria-label="${esc(s.name)} ${d}" data-tt-count="${esc(s.id)}" data-day="${i}" value="${plan.counts[s.id]?.[i]||0}"></td>`).join('')}
@@ -184,10 +166,8 @@ async function ttScan(){
  let worker;
  try{
   const image=await attachmentOp('readonly',profile().routineImage.id);if(!image)throw Error('Timetable image is missing. Upload it again.');
-  let result;
-  if(window.AttendXFiles?.scanTimetable){
-   result=await ttNativeScan(image);
-  }else{
+  const prepared=await ttPrepareImages(image);
+  if(!window.AttendXFiles?.scanTimetable){
    await ttTimed(ttLoadScript(),20000);
    let workerError;
    const options={workerPath:'ocr/worker-bundle.js',corePath:'ocr/attendx-core.js',langPath:'ocr',cacheMethod:'none',
@@ -196,17 +176,29 @@ async function ttScan(){
    const creating=Tesseract.createWorker('eng',1,options);
    creating.then(w=>{if(!ttBusy)w.terminate()}).catch(()=>{});
    worker=await ttTimed(creating,90000);
-   const {data}=await ttTimed(worker.recognize(image,{}, {text:true,tsv:true}),90000);
-   if(workerError)throw Error('The image reader could not finish.');
-   result=data;
   }
+  async function recognize(part,mode){
+   if(window.AttendXFiles?.scanTimetable)return ttNativeScan(part);
+   await worker.setParameters({tessedit_pageseg_mode:mode});
+   return (await ttTimed(worker.recognize(part,{}, {text:true,tsv:true}),90000)).data;
+  }
+  if(prepared){
+   const legend=await recognize(prepared.legend,'6');
+   const subjects=ttReadLegend(legend.tsv);
+   if(subjects.length){
+    const grid=await recognize(prepared.grid,'11');
+    const read=ttReadSchedule(grid.tsv,subjects);
+    for(const s of subjects)if(!s.weekly)s.weekly=s.days.reduce((a,b)=>a+b,0);
+    ttText=grid.text+'\n'+legend.text;ttDetected=subjects;
+    const mismatches=subjects.filter(s=>s.days.reduce((a,b)=>a+b,0)!==s.weekly||!s.weekly).length;
+    ttMessage=!read?'Weekdays could not be located. Enter the daily counts below.':
+     mismatches?'Scan complete. Some counts need review before adding.':'Scan complete. Review names and daily counts before adding.';
+    return;
+   }
+  }
+  const result=await recognize(image,'3');
   ttText=result.text||'';
   if(!ttText.trim())throw Error('No readable text found. Try a sharper image.');
-  if(ttMatchesNitExample(ttText)){
-   ttDetected=ttLoadNitExample();
-   ttMessage='This matches the supplied NIT IV Semester, Section B timetable. Review all counts before adding.';
-   return;
-  }
   const detected=ttLegend(result.tsv);
   if(detected.length){
    ttDetected=detected;ttMessage='Subject list detected. Review it below before adding subjects.';
@@ -222,17 +214,12 @@ async function ttScan(){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-tt-action]');if(!b)return;
  if(b.dataset.ttAction==='scan')return ttScan();
- if(b.dataset.ttAction==='nit-example'){
-  ttDetected=ttLoadNitExample();
-  ttMessage='NIT IV Semester, Section B timetable loaded. Review the counts before adding subjects.';
-  ttText='';render();return;
- }
  if(b.dataset.ttAction==='add-detected'){
   const p=profile().projects.find(x=>x.id===ttDraft?.project);if(!p)return;
-  if(ttDetected.some(s=>!s.name.trim())){toast('Enter a name for every subject.');return}
+  if(ttDetected.some(s=>!s.name.trim()||!s.days.some(Boolean))){toast('Enter a name and daily counts for every subject.');return}
   let added=0;
   for(const s of ttDetected){
-   let sub=p.subjects.find(x=>ttNorm(x.name)===ttNorm(s.name)||ttNorm(x.name)===ttNorm(s.code));
+   let sub=p.subjects.find(x=>ttNorm(x.name)===ttNorm(s.name)||(s.code&&ttNorm(x.name)===ttNorm(s.code)));
    if(!sub){
     sub={id:uid(),name:s.name.trim(),type:/\blab\b/i.test(s.name)?'Lab':'Theory',attended:0,missed:0,required:75,chapters:[],routine:null};
     p.subjects.push(sub);added++;
@@ -254,7 +241,12 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
  const t=e.target;if(!ttDraft)return;
  if(t.dataset.ttName!==undefined&&ttDetected[+t.dataset.ttName])ttDetected[+t.dataset.ttName].name=t.value;
- if(t.dataset.ttDetected!==undefined&&ttDetected[+t.dataset.ttDetected])ttDetected[+t.dataset.ttDetected].days[+t.dataset.day]=Math.max(0,Math.min(99,Math.floor(Number(t.value)||0)));
+ if(t.dataset.ttCode!==undefined&&ttDetected[+t.dataset.ttCode])ttDetected[+t.dataset.ttCode].code=t.value;
+ if(t.dataset.ttDetected!==undefined&&ttDetected[+t.dataset.ttDetected]){
+  const s=ttDetected[+t.dataset.ttDetected];s.days[+t.dataset.day]=Math.max(0,Math.min(99,Math.floor(Number(t.value)||0)));
+  const label=document.querySelector('[data-tt-review-total="'+t.dataset.ttDetected+'"]');
+  if(label)label.textContent=s.days.reduce((a,b)=>a+b,0)+' counted / '+(s.weekly||'?')+' listed per week';
+ }
  if(t.dataset.ttCount){const id=t.dataset.ttCount,day=Number(t.dataset.day);ttDraft.counts[id]||=Array(7).fill(0);ttDraft.counts[id][day]=Math.max(0,Math.min(99,Math.floor(Number(t.value)||0)));ttRefreshTotals()}
  if(t.dataset.ttAlias)ttDraft.aliases[t.dataset.ttAlias]=t.value;
  if(t.id==='ttStart'){ttDraft.start=t.value;ttRefreshTotals()}
