@@ -5,6 +5,34 @@ function ttWords(tsv){
   return {level:+c[0],x,y,w,h,cx:x+w/2,cy:y+h/2,text:c.slice(11).join(' ').trim()};
  }).filter(w=>w.level===5&&w.text&&w.h>0&&Number.isFinite(w.cx));
 }
+// Read start times from the header above the weekday rows. Times remain editable.
+function ttTimeHeaders(words,headers){
+ if(headers.length<2)return {axis:'cx',times:[]};
+ const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
+ const vertical=spread('cy')>=spread('cx'),axis=vertical?'cx':'cy';
+ const first=Math.min(...headers.map(([,w])=>vertical?w.y:w.x));
+ const dayEdge=Math.max(...headers.map(([,w])=>vertical?w.x+w.w:w.y+w.h));
+ const candidates=[];
+ for(const w of words){
+  if(vertical?(w.cy>=first||w.x<=dayEdge):(w.cx>=first||w.y<=dayEdge))continue;
+  const m=w.text.match(/(?:^|[^0-9])([0-2]?\d)[.:]([0-5]\d)/);if(!m)continue;
+  let h=+m[1];if(h>23)continue;if(h>0&&h<8)h+=12;
+  candidates.push({pos:w[axis],h,minute:+m[2],size:vertical?w.h:w.w});
+ }
+ const groups=[];
+ for(const t of candidates.sort((a,b)=>a.pos-b.pos)){
+  const last=groups.at(-1);
+  if(last&&Math.abs(t.pos-last.pos)<Math.max(12,Math.min(t.size,last.size)*2)){
+   last.minuteOfDay=Math.min(last.minuteOfDay,t.h*60+t.minute);
+  }else groups.push({...t,minuteOfDay:t.h*60+t.minute});
+ }
+ return {axis,times:groups.map(t=>({pos:t.pos,time:String(Math.floor(t.minuteOfDay/60)).padStart(2,'0')+':'+String(t.minuteOfDay%60).padStart(2,'0')}))};
+}
+function ttClusterTime(cluster,clock){
+ if(clock.times.length<3)return '';
+ const pos=cluster.words.reduce((sum,w)=>sum+w[clock.axis],0)/cluster.words.length;
+ return clock.times.reduce((a,b)=>Math.abs(pos-a.pos)<=Math.abs(pos-b.pos)?a:b).time;
+}
 function ttCanvasBlob(canvas){
  return new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Could not prepare image.')),'image/png'));
 }
@@ -12,23 +40,31 @@ async function ttPrepareImages(blob){
  const url=URL.createObjectURL(blob),im=new Image();
  try{
   await new Promise((resolve,reject)=>{im.onload=resolve;im.onerror=()=>reject(Error('Could not open the timetable image.'));im.src=url});
-  const scale=Math.min(1,2200/Math.max(im.naturalWidth,im.naturalHeight));
+  const longest=Math.max(im.naturalWidth,im.naturalHeight);
+  const scale=Math.min(2200/longest,Math.max(1,1600/longest));
   const canvas=document.createElement('canvas');canvas.width=Math.round(im.naturalWidth*scale);canvas.height=Math.round(im.naturalHeight*scale);
   const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(im,0,0,canvas.width,canvas.height);
   const W=canvas.width,H=canvas.height,p=ctx.getImageData(0,0,W,H).data;
   const dark=(x,y)=>{const i=(y*W+x)*4;return Math.max(p[i],p[i+1],p[i+2])<105};
   const lines=[];
   for(let y=0;y<H;y++){
-   let ink=0;
-   for(let x=0;x<W;x++)if(dark(x,y))ink++;
-   if(ink>W*.55){if(!lines.length||y-lines[lines.length-1]>3)lines.push(y)}
+   let ink=0,left=W,right=-1;
+   for(let x=0;x<W;x++)if(dark(x,y)){ink++;left=Math.min(left,x);right=x}
+   if(ink>W*.48&&(!lines.length||y-lines[lines.length-1].y>4))lines.push({y,left,right});
   }
   let grid=null;
   for(let i=0;i+4<lines.length;i++){
-   const gap=lines[i+1]-lines[i];if(gap<12)continue;
-   let j=i+1;
-   while(j+1<lines.length){const next=lines[j+1]-lines[j];if(next<gap*.68||next>gap*1.45)break;j++}
-   if(j-i>=4&&lines[j]<H-20){grid=[lines[i],lines[j]];break}
+   let j=i;
+   while(j+1<lines.length){
+    const a=lines[i],b=lines[j+1],gap=b.y-lines[j].y;
+    if(gap>W*.065||Math.abs(b.left-a.left)>W*.026||Math.abs(b.right-a.right)>W*.026)break;
+    if(j-i>=4){
+     const prev=[1,2,3].map(k=>lines[j-k+1].y-lines[j-k].y).sort((x,y)=>x-y);
+     if(prev[2]<prev[0]*1.25&&(gap<prev[1]*.62||gap>prev[1]*1.8))break;
+    }
+    j++;
+   }
+   if(j-i>=4&&lines[j].y<H-20){grid=[lines[i].y,lines[j].y];break}
   }
   if(!grid)return null;
   async function crop(top,bottom){
@@ -48,13 +84,15 @@ async function ttPrepareImages(blob){
    }
    c.putImageData(img,0,0);return ttCanvasBlob(out);
   }
-  return {grid:await crop(Math.max(0,grid[0]+2),grid[1]-1),legend:await crop(grid[1]+2,H)};
+  const top=Math.max(0,grid[0]+2);
+  return {grid:await crop(top,grid[1]-1),legend:await crop(grid[1]+2,H),
+   geometry:{pixels:p,width:W,height:H,top}};
  }finally{URL.revokeObjectURL(url)}
 }
-function ttReadLegend(tsv){
+function ttReadLegend(tsv,section=''){
  const words=ttWords(tsv),find=t=>words.filter(w=>ttNorm(w.text)===t).sort((a,b)=>a.y-b.y)[0];
  const subject=find('subject')||find('course')||find('title'),faculty=find('faculty')||find('teacher'),
-  code=find('code')||find('course code'),slot=find('slot')||find('period code'),period=find('periods week')||
+  code=find('code')||find('course code'),slot=find('slot')||find('period code'),sec=find('sec')||find('section'),period=find('periods week')||
   words.filter(w=>/period|week/i.test(w.text)).sort((a,b)=>a.y-b.y)[0];
  const anchor=code||slot;
  if(!subject||!anchor)return [];
@@ -70,16 +108,45 @@ function ttReadLegend(tsv){
    .sort((a,b)=>Math.abs(a.cx-h.cx)-Math.abs(b.cx-h.cx))[0]?.text;
   const count=period&&row.find(w=>w.x>=period.x-10&&/^\d{1,2}$/.test(w.text)&&+w.text>0&&+w.text<40);
   const rawSlot=at(slot)||(!code?n.text:'');
-  result.push({slot:/^[a-z]$/i.test(rawSlot)?rawSlot.toUpperCase():'',code:at(code)||'',name,
+  const rowSection=(at(sec)||'').toUpperCase().replace(/[^A-Z0-9&]/g,'');
+  if(section&&rowSection&&!rowSection.split('&').includes(section.toUpperCase()))continue;
+  result.push({slot:/^[a-z]$/i.test(rawSlot)?rawSlot.toUpperCase():'',code:at(code)||'',name,section:rowSection,
    weekly:count?+count.text:0,days:Array(7).fill(0)});
  }
  return result;
 
 }
+// Count numbered periods covered by a cell. A suffix such as P2 may be a batch.
+function ttCellPeriods(cluster,words,headers,day,geometry){
+ if(!geometry)return null;
+ const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
+ if(spread('cy')<spread('cx'))return null;
+ const rows=headers.map(([d,w])=>({d,y:w.cy})).sort((a,b)=>a.y-b.y),row=rows.find(r=>r.d===day);
+ if(!row||rows.length<2)return null;
+ const i=rows.indexOf(row),before=i?row.y-rows[i-1].y:rows[1].y-row.y,
+  after=i+1<rows.length?rows[i+1].y-row.y:before;
+ const y0=Math.max(0,Math.round(geometry.top+row.y-before*.30)),
+  y1=Math.min(geometry.height-1,Math.round(geometry.top+row.y+after*.30));
+ const x=cluster.words.reduce((n,w)=>n+w.cx,0)/cluster.words.length;
+ const {pixels:p,width:W}=geometry,edges=[];
+ for(let col=0;col<W;col++){
+  let ink=0;
+  for(let y=y0;y<=y1;y++){const k=(y*W+col)*4;if(Math.max(p[k],p[k+1],p[k+2])<155)ink++}
+  if(ink>(y1-y0+1)*.72){if(!edges.length||col-edges[edges.length-1]>2)edges.push(col)}
+ }
+ const left=edges.filter(v=>v<x).at(-1),right=edges.find(v=>v>x);
+ if(left===undefined||right===undefined||right-left<10)return null;
+ const first=Math.min(...headers.map(([,w])=>w.y));
+ const periods=words.filter(w=>w.cy<first&&/^\d{1,2}$/.test(w.text)&&+w.text>=1&&+w.text<=20&&w.cx>left+3&&w.cx<right-3);
+ if(!periods.length||new Set(periods.map(w=>w.text)).size!==periods.length)return null;
+ return {count:periods.length,pos:Math.min(...periods.map(w=>w.cx))};
+}
 function ttSubjectScore(text,sub){
  const clean=s=>ttNorm(s).split(' ').filter(w=>w&&!['and','of','the','for'].includes(w));
  const name=clean(sub.name),tokens=clean(text),joined=tokens.join('');
  if(!tokens.length)return 0;
+ const slotToken=String(text).trim().match(/^([A-Z])(?:\d{1,2})?[:.]?$/);
+ if(slotToken&&slotToken[1]===sub.slot)return 8;
  let score=0;
  for(let i=2;i<=name.length;i++){
   const acronym=name.slice(0,i).map(w=>w[0]).join('');
@@ -91,13 +158,14 @@ function ttSubjectScore(text,sub){
  if(tokens.length===1&&tokens[0]===sub.slot.toLowerCase())score=1;
  return score;
 }
-function ttReadSchedule(tsv,subjects){
+function ttReadSchedule(tsv,subjects,geometry=null,batch=''){
  const words=ttWords(tsv);
  const headers=[...new Map(words.filter(w=>Object.hasOwn(ttNames,ttNorm(w.text))).map(w=>[ttNames[ttNorm(w.text)],w])).entries()];
  if(headers.length<3)return false;
  const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
  const axis=spread('cy')>=spread('cx')?'cy':'cx';
- for(const s of subjects)s.days=Array(7).fill(0);
+ const clock=ttTimeHeaders(words,headers);
+ for(const s of subjects){s.days=Array(7).fill(0);s.sessions=[]}
  const groups=Array.from({length:7},()=>[]);
  for(const w of words){
   if(headers.some(([,h])=>h===w))continue;
@@ -114,11 +182,16 @@ function ttReadSchedule(tsv,subjects){
    else clusters.push({words:[w],right:w.x+w.w,h:w.h});
   }
   for(const cluster of clusters){
+   const suffix=cluster.words.map(w=>w.text.match(/^([A-Z])(\d{1,2})[:.]?$/)).find(Boolean);
+   if(suffix&&batch&&batch!=='all'&&suffix[2]!==String(batch))continue;
    const text=cluster.words.map(w=>w.text).join(' ');
    const ranked=subjects.map(s=>({s,score:ttSubjectScore(text,s)})).sort((a,b)=>b.score-a.score);
    if(!ranked.length||ranked[0].score<2||(ranked[1]&&ranked[0].score===ranked[1].score))continue;
-   const slot=cluster.words.map(w=>w.text.match(/^([A-Z])(\d{1,2})[:.]?$/)).find(Boolean);
-   ranked[0].s.days[day]+=slot?Math.min(12,+slot[2]):1;
+   if(suffix&&!batch)ranked[0].s.needsBatch=true;
+   const cell=ttCellPeriods(cluster,words,headers,day,geometry);
+   ranked[0].s.days[day]+=cell?.count||1;
+   const timed=cell?{words:[{[clock.axis]:cell.pos}]}:cluster;
+   ranked[0].s.sessions.push({day:(day+1)%7,time:ttClusterTime(timed,clock)});
   }
  }
  return true;
@@ -131,6 +204,7 @@ function ttReadDirect(tsv){
  if(headers.length<2)return [];
  const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
  const vertical=spread('cy')>=spread('cx'),axis=vertical?'cy':'cx';
+ const clock=ttTimeHeaders(words,headers);
  const positions=headers.map(([,w])=>w[axis]).sort((a,b)=>a-b);
  const gaps=positions.slice(1).map((v,i)=>v-positions[i]);
  const margin=Math.max(...gaps)/2;
@@ -156,15 +230,16 @@ function ttReadDirect(tsv){
    const ordered=cluster.words.sort((a,b)=>Math.abs(a.cy-b.cy)<Math.min(a.h,b.h)*.6?a.x-b.x:a.y-b.y);
    const raw=ordered.map(w=>w.text).join(' ').trim();
    if(/\b(break|lunch|free|recess)\b/i.test(raw))continue;
-   const multiplier=raw.match(/^([A-Z])\s*(\d{1,2})\s*[:.]?\s+/);
+   const multiplier=null; // Number suffixes may be batch labels, not durations.
    const name=raw.replace(/^([A-Z])\s*\d{1,2}\s*[:.]?\s+/,'')
     .replace(/^[A-Z]\s+(?=[A-Za-z])/,'').replace(/^[|—–-]+|[|—–-]+$/g,'').trim();
    const codeOnly=raw.match(/^([A-Z])(?:\d{1,2})?[:.]?$/);
    if((!/[a-z]{2}/i.test(name)&&!codeOnly)||/^(day|time|period|slot|subject|faculty)$/i.test(name))continue;
    const display=codeOnly?codeOnly[1]:name,id=ttNorm(display);if(!id)continue;
-   if(!found.has(id))found.set(id,{slot:'',code:'',name:display,weekly:0,days:Array(7).fill(0)});
+   if(!found.has(id))found.set(id,{slot:'',code:'',name:display,weekly:0,days:Array(7).fill(0),sessions:[]});
    const sub=found.get(id),n=multiplier?Math.min(12,+multiplier[2]):1;
    sub.days[day]+=n;sub.weekly+=n;
+   sub.sessions.push({day:(day+1)%7,time:ttClusterTime(cluster,clock)});
   }
  }
  return [...found.values()];

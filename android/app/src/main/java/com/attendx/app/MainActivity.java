@@ -68,6 +68,17 @@ public class MainActivity extends Activity {
     }
 
     public class FileActions {
+        @JavascriptInterface public void setReminders(String json) {
+            ReminderScheduler.update(getApplicationContext(), json);
+        }
+        @JavascriptInterface public void requestNotifications() {
+            runOnUiThread(() -> {
+                if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                    checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 42);
+                } else toast("Notifications are enabled.");
+            });
+        }
         @JavascriptInterface public void scanTimetable(String encoded, String mime, String requestId) {
             java.io.File temp = null;
             try {
@@ -125,6 +136,12 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception ignored) {}
         }
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == 42) toast(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            ? "Notifications enabled." : "Notifications are disabled.");
     }
 
     private void sendScanResult(String id, String tsv, String text, String error) {
