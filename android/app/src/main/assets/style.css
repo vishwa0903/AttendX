@@ -404,3 +404,16 @@ img.brandmark{display:block;object-fit:cover;border-radius:12px;background:#071d
 
 .tracker-off-action{display:flex;justify-content:flex-end;margin-top:12px}
 .tracker-off-action button{font-size:12px;padding:7px 11px}
+
+/* Sliding switches */
+.switch-control{display:inline-flex;align-items:center;gap:12px;cursor:pointer;position:relative}
+button.switch-control{border:0;background:transparent;padding:5px 0;color:var(--pale);font-weight:650}
+.switch-track{display:inline-block;position:relative;flex:none;width:46px;height:26px;border-radius:20px;background:#385345;border:1px solid #6b8977;transition:background .2s,border-color .2s}
+.switch-track:after{content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#e0eee4;box-shadow:0 1px 3px #0005;transition:transform .2s}
+.switch-control[aria-checked="true"] .switch-track,.switch-control input:checked+.switch-track{background:#2e9b68;border-color:#5ebe97}
+.switch-control[aria-checked="true"] .switch-track:after,.switch-control input:checked+.switch-track:after{transform:translateX(20px);background:#fff}
+.switch-control input{position:absolute;inset:0;width:46px;height:26px;min-height:0;margin:0;opacity:0;cursor:pointer}
+.switch-control input:focus-visible+.switch-track{outline:2px solid var(--mint);outline-offset:3px}
+.tracker-off-action{justify-content:flex-end}
+.settings-row .switch-control{padding:7px 0}
+@media(prefers-reduced-motion:reduce){.switch-track,.switch-track:after{transition:none}}

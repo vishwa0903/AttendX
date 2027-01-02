@@ -276,7 +276,7 @@ function subjectCard(p,sub){
  <div class="remaining-metric"><small>Remaining classes</small><strong>${Math.max(0,semesterTotal-s.total)}</strong></div>
  </div><p class="subject-target">Estimated from timetable · Remaining excludes attended and missed classes.</p>`}
  <div class="quick-grid">${quick('Attended','attended',s.present)}${quick('Missed','missed',s.absent)}${quick('Required','required',target,'%')}</div>
- <div class="tracker-off-action"><button type="button" class="secondary" data-action="toggle-today-off" data-id="${esc(sub.id)}">${todayOff?'Undo today’s off-day':'Mark today as off-day'}</button></div></article>`;
+ <div class="tracker-off-action"><button type="button" class="switch-control" role="switch" aria-checked="${todayOff}" data-action="toggle-today-off" data-id="${esc(sub.id)}"><span>Mark today as off-day</span><span class="switch-track" aria-hidden="true"></span></button></div></article>`;
 }
 function projectPercentage(p){
  const s=stats(p.records,starting(p.subjects));
@@ -423,7 +423,7 @@ function editDay(date){
  const note=dateNote(p,sub.id,date),off=records.some(r=>r.status==='Off');
  const oldText=note?.text||records.map(r=>r.note||'').filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join('\n');
  const fields=`<div class="day-heading"><span>${format(date,{weekday:'long'})}</span><h2>${format(date,{day:'numeric',month:'short',year:'numeric'})}</h2></div>
- <label class="off-toggle">Mark as off-day <input type="checkbox" name="off" ${off?'checked':''}></label>
+ <label class="off-toggle">Mark as off-day <span class="switch-control"><input type="checkbox" role="switch" name="off" ${off?'checked':''}><span class="switch-track" aria-hidden="true"></span></span></label>
  <div class="day-counts" ${off?'hidden':''}>${dayCounter('Attended','attended',present)}${dayCounter('Missed','missed',absent)}</div>
  <label>Note (optional)<textarea name="note" maxlength="2000" placeholder="e.g. Missed class due to fever">${esc(oldText)}</textarea></label>
  <label>Attach medical certificate or document<input type="file" name="evidence" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"></label>
@@ -589,7 +589,8 @@ function settingsPage(){
  const row=(title,description,action,label)=>`<div class="settings-row"><div><b>${esc(title)}</b><small>${esc(description)}</small></div><button type="button" class="secondary" data-action="${action}">${esc(label)}</button></div>`;
  return heading('PERSONAL / PREFERENCES','Settings','Manage your account, appearance and backups.')+
  `<section class="panel settings-panel"><h2>Profile</h2>${row('Signed in as',email,'logout','Sign out')}</section>
- <section class="panel settings-panel"><h2>Appearance</h2>${row('Theme','Current mode: '+(currentTheme==='light'?'Light':'Dark'),'toggle-theme',currentTheme==='light'?'Switch to dark mode':'Switch to light mode')}</section>
+ <section class="panel settings-panel"><h2>Appearance</h2><div class="settings-row"><div><b>Light mode</b><small>Current mode: ${currentTheme==='light'?'Light':'Dark'}</small></div>
+ <button type="button" class="switch-control" role="switch" aria-label="Light mode" aria-checked="${currentTheme==='light'}" data-action="toggle-theme"><span class="switch-track" aria-hidden="true"></span></button></div></section>
  <section class="panel settings-panel"><h2>Data</h2>${row('Export data','Download your projects and attachments as a backup.','export-backup','Export data')}
  ${row('Restore data','Import an AttendX backup file.','restore-backup','Restore data')}</section>
  <p class="settings-credit">Developed by <strong>VISHWA</strong></p>`;
