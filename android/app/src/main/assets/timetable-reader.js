@@ -53,22 +53,28 @@ async function ttPrepareImages(blob){
 }
 function ttReadLegend(tsv){
  const words=ttWords(tsv),find=t=>words.filter(w=>ttNorm(w.text)===t).sort((a,b)=>a.y-b.y)[0];
- const subject=find('subject'),faculty=find('faculty'),code=find('code');
- const period=words.filter(w=>/period|week/i.test(w.text)).sort((a,b)=>a.y-b.y)[0];
- if(!subject||!faculty||!code||!period||subject.x>=faculty.x)return [];
- const headerY=Math.max(subject.cy,faculty.cy,code.cy,period.cy);
- const codes=words.filter(w=>w.y>headerY+5&&Math.abs(w.cx-code.cx)<Math.max(code.w*1.3,25)&&/^[a-z0-9]{4,}$/i.test(w.text));
+ const subject=find('subject')||find('course')||find('title'),faculty=find('faculty')||find('teacher'),
+  code=find('code')||find('course code'),slot=find('slot')||find('period code'),period=find('periods week')||
+  words.filter(w=>/period|week/i.test(w.text)).sort((a,b)=>a.y-b.y)[0];
+ const anchor=code||slot;
+ if(!subject||!anchor)return [];
+ const headerY=Math.max(subject.cy,anchor.cy,faculty?.cy||0,period?.cy||0);
+ const boundary=[faculty,period,code,slot].filter(w=>w&&w.x>subject.x).sort((a,b)=>a.x-b.x)[0]?.x||Infinity;
+ const anchors=words.filter(w=>w.y>headerY+5&&Math.abs(w.cx-anchor.cx)<Math.max(anchor.w*1.3,25)&&/^[a-z0-9-]{1,20}$/i.test(w.text));
  const result=[];
- for(const n of codes.sort((a,b)=>a.y-b.y)){
+ for(const n of anchors.sort((a,b)=>a.y-b.y)){
   const row=words.filter(w=>Math.abs(w.cy-n.cy)<Math.max(n.h,w.h)*.65);
-  const name=row.filter(w=>w.x>=subject.x-8&&w.x<faculty.x-8).sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ').replace(/[{}]/g,m=>m==='{'?'(':')');
+  const name=row.filter(w=>w.x>=subject.x-8&&w.x<boundary-8).sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ').replace(/[{}]/g,m=>m==='{'?'(':')');
   if(!name||/total periods/i.test(name))continue;
-  const cw=row.filter(w=>w.x>code.x-25&&w.x<subject.x-12&&/^[a-z0-9]{4,}$/i.test(w.text)).sort((a,b)=>Math.abs(a.cx-code.cx)-Math.abs(b.cx-code.cx))[0];
-  const sw=row.find(w=>w.x<code.x-25&&/^[A-Z]$/i.test(w.text));
-  const count=row.find(w=>w.x>=period.x-10&&/^\d{1,2}$/.test(w.text)&&+w.text>0&&+w.text<40);
-  result.push({slot:sw?.text.toUpperCase()||'',code:cw?.text||n.text,name,weekly:count?+count.text:0,days:Array(7).fill(0)});
+  const at=h=>h&&row.filter(w=>Math.abs(w.cx-h.cx)<Math.max(h.w*1.3,25))
+   .sort((a,b)=>Math.abs(a.cx-h.cx)-Math.abs(b.cx-h.cx))[0]?.text;
+  const count=period&&row.find(w=>w.x>=period.x-10&&/^\d{1,2}$/.test(w.text)&&+w.text>0&&+w.text<40);
+  const rawSlot=at(slot)||(!code?n.text:'');
+  result.push({slot:/^[a-z]$/i.test(rawSlot)?rawSlot.toUpperCase():'',code:at(code)||'',name,
+   weekly:count?+count.text:0,days:Array(7).fill(0)});
  }
  return result;
+
 }
 function ttSubjectScore(text,sub){
  const clean=s=>ttNorm(s).split(' ').filter(w=>w&&!['and','of','the','for'].includes(w));
@@ -111,9 +117,55 @@ function ttReadSchedule(tsv,subjects){
    const text=cluster.words.map(w=>w.text).join(' ');
    const ranked=subjects.map(s=>({s,score:ttSubjectScore(text,s)})).sort((a,b)=>b.score-a.score);
    if(!ranked.length||ranked[0].score<2||(ranked[1]&&ranked[0].score===ranked[1].score))continue;
-   const slot=cluster.words.map(w=>w.text.match(/^([A-Z])(\d{1,2})[:.]?$/)).find(m=>m&&(!ranked[0].s.slot||m[1]===ranked[0].s.slot));
+   const slot=cluster.words.map(w=>w.text.match(/^([A-Z])(\d{1,2})[:.]?$/)).find(Boolean);
    ranked[0].s.days[day]+=slot?Math.min(12,+slot[2]):1;
   }
  }
  return true;
+}
+// Timetables often print subject names directly in cells and have no course key.
+function ttReadDirect(tsv){
+ const words=ttWords(tsv);
+ const headers=[...new Map(words.filter(w=>Object.hasOwn(ttNames,ttNorm(w.text)))
+  .map(w=>[ttNames[ttNorm(w.text)],w])).entries()];
+ if(headers.length<2)return [];
+ const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
+ const vertical=spread('cy')>=spread('cx'),axis=vertical?'cy':'cx';
+ const positions=headers.map(([,w])=>w[axis]).sort((a,b)=>a-b);
+ const gaps=positions.slice(1).map((v,i)=>v-positions[i]);
+ const margin=Math.max(...gaps)/2;
+ const groups=Array.from({length:7},()=>[]);
+ for(const w of words){
+  if(headers.some(([,h])=>h===w)||w[axis]<positions[0]-margin||w[axis]>positions.at(-1)+margin)continue;
+  if(vertical&&w.x<=Math.max(...headers.map(([,h])=>h.x+h.w)))continue;
+  if(!vertical&&w.y<=Math.max(...headers.map(([,h])=>h.y+h.h)))continue;
+  const nearest=headers.reduce((a,b)=>Math.abs(w[axis]-a[1][axis])<=Math.abs(w[axis]-b[1][axis])?a:b);
+  groups[nearest[0]].push(w);
+ }
+ const found=new Map();
+ for(let day=0;day<7;day++){
+  const clusters=[];
+  // Cluster along the timetable's period axis. Slot labels above names stay together.
+  for(const w of groups[day].sort((a,b)=>vertical?a.x-b.x:a.y-b.y)){
+   const start=vertical?w.x:w.y,end=start+(vertical?w.w:w.h),last=clusters.at(-1);
+   const tolerance=vertical?Math.max(w.h,last?.h||0)*1.65:Math.max(w.h,last?.h||0)*0.55;
+   if(last&&start-last.end<tolerance){last.words.push(w);last.end=Math.max(last.end,end);last.h=Math.max(last.h,w.h)}
+   else clusters.push({words:[w],end,h:w.h});
+  }
+  for(const cluster of clusters){
+   const ordered=cluster.words.sort((a,b)=>Math.abs(a.cy-b.cy)<Math.min(a.h,b.h)*.6?a.x-b.x:a.y-b.y);
+   const raw=ordered.map(w=>w.text).join(' ').trim();
+   if(/\b(break|lunch|free|recess)\b/i.test(raw))continue;
+   const multiplier=raw.match(/^([A-Z])\s*(\d{1,2})\s*[:.]?\s+/);
+   const name=raw.replace(/^([A-Z])\s*\d{1,2}\s*[:.]?\s+/,'')
+    .replace(/^[A-Z]\s+(?=[A-Za-z])/,'').replace(/^[|—–-]+|[|—–-]+$/g,'').trim();
+   const codeOnly=raw.match(/^([A-Z])(?:\d{1,2})?[:.]?$/);
+   if((!/[a-z]{2}/i.test(name)&&!codeOnly)||/^(day|time|period|slot|subject|faculty)$/i.test(name))continue;
+   const display=codeOnly?codeOnly[1]:name,id=ttNorm(display);if(!id)continue;
+   if(!found.has(id))found.set(id,{slot:'',code:'',name:display,weekly:0,days:Array(7).fill(0)});
+   const sub=found.get(id),n=multiplier?Math.min(12,+multiplier[2]):1;
+   sub.days[day]+=n;sub.weekly+=n;
+  }
+ }
+ return [...found.values()];
 }
