@@ -82,30 +82,54 @@ function ttLoadScript(){
  return new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='ocr/tesseract.min.js';s.onload=resolve;s.onerror=()=>reject(Error('Could not load image reader.'));document.head.appendChild(s)});
 }
 function ttDecode64(value){return Uint8Array.from(atob(value),c=>c.charCodeAt(0))}
+let ttNativePending=null;
+window.attendxOcrResult=(id,tsv,text,error)=>{
+ if(!ttNativePending||ttNativePending.id!==id)return;
+ const pending=ttNativePending;ttNativePending=null;clearTimeout(pending.timer);
+ error?pending.reject(Error(error)):pending.resolve({tsv,text});
+};
+function ttNativeScan(image){
+ return new Promise(async (resolve,reject)=>{
+  const id=uid(),timer=setTimeout(()=>{ttNativePending=null;reject(Error('Image reading timed out. Try a smaller, clearer image.'))},90000);
+  ttNativePending={id,resolve,reject,timer};
+  try{const encoded=await blobBase64(image);window.AttendXFiles.scanTimetable(encoded,image.type||'image/jpeg',id)}
+  catch(e){clearTimeout(timer);ttNativePending=null;reject(e)}
+ });
+}
+function ttTimed(promise,ms){
+ let timer;
+ return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Image reading timed out. Try again with a clearer image.')),ms)})]).finally(()=>clearTimeout(timer));
+}
 async function ttScan(){
  if(ttBusy||!profile().routineImage)return;
  const plan=ttDraft,p=profile().projects.find(x=>x.id===plan.project);if(!p)return;
  ttBusy=true;ttMessage='Reading timetable image…';render();
- let worker,workerUrl;
+ let worker;
  try{
-  const image=await attachmentOp('readonly',profile().routineImage.id);if(!image)throw Error('Timetable image is missing.');
-  await ttLoadScript();
-  let langs='eng',options={workerPath:'ocr/worker-bundle.js',corePath:'ocr/attendx-core.js',langPath:'ocr',cacheMethod:'none'};
-  if(window.AttendXFiles?.ocrAsset){
-   const script=ttDecode64(window.AttendXFiles.ocrAsset('worker-bundle.js'));
-   const language=window.AttendXFiles.ocrAsset('eng.traineddata.gz');
-   const adapter="const originalFetch=self.fetch.bind(self);self.fetch=(url,...args)=>String(url).endsWith('/eng.traineddata.gz')?Promise.resolve(new Response(Uint8Array.from(atob("+JSON.stringify(language)+"),c=>c.charCodeAt(0)))):originalFetch(url,...args);\n";
-   workerUrl=URL.createObjectURL(new Blob([adapter,script],{type:'application/javascript'}));
-   options={workerPath:workerUrl,workerBlobURL:false,corePath:'ocr/attendx-core.js',langPath:'ocr',cacheMethod:'none'};
+  const image=await attachmentOp('readonly',profile().routineImage.id);if(!image)throw Error('Timetable image is missing. Upload it again.');
+  let result;
+  if(window.AttendXFiles?.scanTimetable){
+   result=await ttNativeScan(image);
+  }else{
+   await ttTimed(ttLoadScript(),20000);
+   let workerError;
+   const options={workerPath:'ocr/worker-bundle.js',corePath:'ocr/attendx-core.js',langPath:'ocr',cacheMethod:'none',
+    logger:m=>{const el=document.querySelector('.tt-message');if(el&&m.status==='recognizing text')el.textContent='Reading image… '+Math.round(m.progress*100)+'%'},
+    errorHandler:e=>{workerError=e}};
+   const creating=Tesseract.createWorker('eng',1,options);
+   creating.then(w=>{if(!ttBusy)w.terminate()}).catch(()=>{});
+   worker=await ttTimed(creating,90000);
+   const {data}=await ttTimed(worker.recognize(image,{}, {text:true,tsv:true}),90000);
+   if(workerError)throw Error('The image reader could not finish.');
+   result=data;
   }
-  worker=await Tesseract.createWorker(langs,1,options);
-  const {data}=await worker.recognize(image,{}, {text:true,tsv:true});
-  ttText=data.text||'';
-  const counts=ttParse(data.tsv,p,plan);
+  ttText=result.text||'';
+  if(!ttText.trim())throw Error('No readable text found. Try a sharper image.');
+  const counts=ttParse(result.tsv,p,plan);
   if(counts){plan.counts=counts;ttMessage='Scan complete. Check the counts and correct any mistakes before saving.'}
   else ttMessage='Weekday headings were not clear. Enter counts manually or try a clearer image.';
- }catch(e){ttMessage='Could not scan this image. Try again or enter counts manually.'}
- finally{if(worker)await worker.terminate().catch(()=>{});if(workerUrl)URL.revokeObjectURL(workerUrl);ttBusy=false;render()}
+ }catch(e){ttMessage=(e?.message||'Could not scan this image.')+' You can still enter counts manually.'}
+ finally{if(worker)await worker.terminate().catch(()=>{});ttBusy=false;render()}
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-tt-action]');if(!b)return;

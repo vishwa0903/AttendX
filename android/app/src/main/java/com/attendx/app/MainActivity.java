@@ -68,6 +68,41 @@ public class MainActivity extends Activity {
     }
 
     public class FileActions {
+        @JavascriptInterface public void scanTimetable(String encoded, String mime, String requestId) {
+            java.io.File temp = null;
+            try {
+                temp = java.io.File.createTempFile("timetable-", "image/png".equals(mime) ? ".png" : "image/webp".equals(mime) ? ".webp" : "image/heic".equals(mime) ? ".heic" : ".jpg", getCacheDir());
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(temp)) {
+                    out.write(Base64.decode(encoded, Base64.DEFAULT));
+                }
+                com.google.mlkit.vision.common.InputImage image =
+                    com.google.mlkit.vision.common.InputImage.fromFilePath(MainActivity.this, Uri.fromFile(temp));
+                com.google.mlkit.vision.text.TextRecognizer reader =
+                    com.google.mlkit.vision.text.TextRecognition.getClient(
+                        com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                final java.io.File imageFile = temp;
+                reader.process(image).addOnSuccessListener(result -> {
+                    StringBuilder tsv = new StringBuilder("level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n");
+                    for (com.google.mlkit.vision.text.Text.TextBlock block : result.getTextBlocks()) {
+                        for (com.google.mlkit.vision.text.Text.Line line : block.getLines()) {
+                            for (com.google.mlkit.vision.text.Text.Element word : line.getElements()) {
+                                android.graphics.Rect box = word.getBoundingBox();
+                                if (box == null) continue;
+                                tsv.append("5\t1\t1\t1\t1\t1\t").append(box.left).append('\t')
+                                    .append(box.top).append('\t').append(box.width()).append('\t')
+                                    .append(box.height()).append("\t90\t")
+                                    .append(word.getText().replace('\t', ' ').replace('\n', ' ')).append('\n');
+                            }
+                        }
+                    }
+                    sendScanResult(requestId, tsv.toString(), result.getText(), null);
+                }).addOnFailureListener(error -> sendScanResult(requestId, null, null, "Image reader could not process this image."))
+                  .addOnCompleteListener(task -> { reader.close(); imageFile.delete(); });
+            } catch (Exception e) {
+                if (temp != null) temp.delete();
+                sendScanResult(requestId, null, null, "Could not open the timetable image.");
+            }
+        }
         @JavascriptInterface public String ocrAsset(String name) {
             if (!name.equals("worker-bundle.js") && !name.equals("eng.traineddata.gz")) return "";
             try (java.io.InputStream in = getAssets().open("ocr/" + name);
@@ -90,6 +125,14 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception ignored) {}
         }
+    }
+
+    private void sendScanResult(String id, String tsv, String text, String error) {
+        String js = "window.attendxOcrResult && window.attendxOcrResult(" +
+            org.json.JSONObject.quote(id) + "," + org.json.JSONObject.quote(tsv == null ? "" : tsv) + "," +
+            org.json.JSONObject.quote(text == null ? "" : text) + "," +
+            (error == null ? "null" : org.json.JSONObject.quote(error)) + ")";
+        runOnUiThread(() -> web.evaluateJavascript(js, null));
     }
 
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
