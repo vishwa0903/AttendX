@@ -253,6 +253,8 @@ function needClasses(s,target){
 }
 function subjectCard(p,sub){
  const s=stats(p.records.filter(r=>r.subject===sub.id),starting([sub])),target=sub.required||75,low=s.total&&s.pct<target;
+ const savedPlan=profile().timetablePlans?.[p.id];
+ const semesterTotal=savedPlan&&Object.hasOwn(savedPlan.counts||{},sub.id)?ttTotals(sub,ttPlan(p))[1]:null;
  const updated=sub.updated?new Date(sub.updated).toLocaleString(undefined,{hour:'numeric',minute:'2-digit',month:'short',day:'numeric',year:'numeric'}):'';
  const quick=(label,field,value,suffix='')=>`<div class="quick-group"><div class="quick-controls">
  <button type="button" data-action="quick" data-id="${esc(sub.id)}" data-field="${field}" data-delta="-1" aria-label="Decrease ${label}">−</button>
@@ -262,6 +264,7 @@ function subjectCard(p,sub){
  <div class="tracker-top"><div class="mini-ring" style="--progress:${s.pct}%" ><b>${pct(s.pct)}</b></div>
  <div class="tracker-info"><button class="subject-link" data-action="subject-overview" data-id="${esc(sub.id)}">${esc(sub.name)}</button>
  <div class="tracker-badges"><span>Attended: ${s.present}</span><span class="missed">Missed: ${s.absent}</span><span class="required">Req.: ${target}%</span></div>
+ <p class="subject-target">${semesterTotal===null?'Save timetable counts to estimate semester classes':`Semester classes: ${semesterTotal} (estimated)`}</p>
  <p class="${low?'target-warning':s.total?'target-safe':'subject-target'}">${esc(needClasses(s,target))}</p>
  ${updated?`<p class="updated">Last updated: ${esc(updated)}</p>`:''}</div>
  <div class="tracker-tools">${btn(icon('calendar'),'subject-overview','tool-btn',`data-id="${esc(sub.id)}" aria-label="Attendance calendar"`)}${btn('Edit','edit-subject','tool-btn',`data-id="${esc(sub.id)}"`)}</div></div>
