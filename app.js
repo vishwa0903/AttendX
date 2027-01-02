@@ -258,6 +258,7 @@ function subjectCard(p,sub){
  const s=stats(p.records.filter(r=>r.subject===sub.id),starting([sub])),target=sub.required||75,low=s.total&&s.pct<target;
  const savedPlan=profile().timetablePlans?.[p.id];
  const semesterTotal=savedPlan&&Object.hasOwn(savedPlan.counts||{},sub.id)?ttTotals(sub,ttPlan(p))[1]:null;
+ const todayOff=p.records.some(r=>r.subject===sub.id&&r.date===today&&r.status==='Off');
  const updated=sub.updated?new Date(sub.updated).toLocaleString(undefined,{hour:'numeric',minute:'2-digit',month:'short',day:'numeric',year:'numeric'}):'';
  const quick=(label,field,value,suffix='')=>`<div class="quick-group"><div class="quick-controls">
  <button type="button" data-action="quick" data-id="${esc(sub.id)}" data-field="${field}" data-delta="-1" aria-label="Decrease ${label}">−</button>
@@ -274,7 +275,8 @@ function subjectCard(p,sub){
  <div><small>Semester classes</small><strong>${semesterTotal}</strong></div>
  <div class="remaining-metric"><small>Remaining classes</small><strong>${Math.max(0,semesterTotal-s.total)}</strong></div>
  </div><p class="subject-target">Estimated from timetable · Remaining excludes attended and missed classes.</p>`}
- <div class="quick-grid">${quick('Attended','attended',s.present)}${quick('Missed','missed',s.absent)}${quick('Required','required',target,'%')}</div></article>`;
+ <div class="quick-grid">${quick('Attended','attended',s.present)}${quick('Missed','missed',s.absent)}${quick('Required','required',target,'%')}</div>
+ <div class="tracker-off-action"><button type="button" class="secondary" data-action="toggle-today-off" data-id="${esc(sub.id)}">${todayOff?'Undo today’s off-day':'Mark today as off-day'}</button></div></article>`;
 }
 function projectPercentage(p){
  const s=stats(p.records,starting(p.subjects));
@@ -477,6 +479,21 @@ function refreshCategoryPicker(){
  const form=document.querySelector('#attendanceForm'),p=project();if(!form||!p)return;
  const cats=categoriesFor(p),selected=cats.includes(form.elements.type.value)?form.elements.type.value:cats[0];
  form.elements.type.value=selected;form.querySelector('.category-options').innerHTML=categoryChips(selected);
+}
+function toggleTodayOff(id){
+ const p=project(),sub=p?.subjects.find(s=>s.id===id);if(!sub)return;
+ const reason=academicHoliday(today);if(reason){toast('Academic holiday: '+reason);return}
+ const records=p.records.filter(r=>r.subject===id&&r.date===today);
+ if(records.some(r=>r.status==='Off')){
+  p.records=p.records.filter(r=>!(r.subject===id&&r.date===today&&r.status==='Off'));
+ }else{
+  if(records.some(r=>r.status==='Present'||r.status==='Absent')){
+   toast('Attendance is already recorded today. Use the subject calendar to edit it.');return;
+  }
+  p.records.push({id:uid(),subject:id,date:today,status:'Off',note:''});
+ }
+ sub.updated=new Date().toISOString();
+ const saved=persist();render();toast(saved?'Off-day updated.':'Could not save off-day.');
 }
 function quickAdjust(id,field,delta){
  const p=project(),sub=p?.subjects.find(s=>s.id===id);if(!sub)return;
@@ -832,6 +849,7 @@ document.addEventListener('click',e=>{
   const input=b.closest('.day-step').querySelector('input');
   input.value=Math.max(0,Math.min(100,(Number(input.value)||0)+Number(b.dataset.delta)));return
  }
+ if(a==='toggle-today-off')return toggleTodayOff(b.dataset.id);
  if(a==='quick')return quickAdjust(b.dataset.id,b.dataset.field,Number(b.dataset.delta));
  if(a==='back-project'){page='project';render();return}
  if(a==='manage-categories'){manageCategories();return}
