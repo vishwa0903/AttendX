@@ -1,7 +1,7 @@
 // Timetable recognition and semester estimates. Counts remain editable.
 const ttDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const ttNames={mon:0,monday:0,tue:1,tues:1,tuesday:1,wed:2,wednesday:2,thu:3,thur:3,thurs:3,thursday:3,fri:4,friday:4,sat:5,saturday:5,sun:6,sunday:6};
-let ttDraft=null,ttBusy=false,ttText='',ttMessage='',ttDetected=[],ttClearMissing=false,ttReminder=15,ttSection='',ttBatch='';
+let ttDraft=null,ttBusy=false,ttText='',ttMessage='',ttDetected=[],ttClearMissing=false,ttReminder=15,ttSection='',ttBatch='',ttManual=null;
 const ttNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 function ttPlan(p){
  const saved=profile().timetablePlans?.[p.id];
@@ -46,6 +46,29 @@ function ttSessionFields(s,i){
  <input type="time" data-tt-time="${i}" data-session="${j}" value="${esc(v.time||'')}" aria-label="Class start time">
  <button class="textbtn" data-tt-action="remove-time" data-index="${i}" data-session="${j}">Remove</button></div>`).join('');
 }
+function ttManualPanel(){
+ if(!ttManual)return '';
+ const m=ttManual;
+ return `<section class="tt-review"><h3>Match timetable slots</h3>
+ <p>Enter the slot shown in each numbered period. Leave breaks and empty periods blank. Repeat a lab slot across its periods.</p>
+ <label>Number of periods per day<input type="number" id="ttManualPeriods" min="1" max="16" value="${m.periods}"></label>
+ <div class="tt-table-wrap"><table class="tt-table"><thead><tr><th>Day</th>
+ ${Array.from({length:m.periods},(_,i)=>`<th>${i+1}<input type="time" data-manual-time="${i}" value="${esc(m.times[i]||'')}" aria-label="Period ${i+1} start time"></th>`).join('')}</tr></thead>
+ <tbody>${ttDays.map((d,j)=>`<tr><th>${d}</th>${Array.from({length:m.periods},(_,i)=>`<td><input data-manual-cell="${j},${i}" value="${esc(m.cells[j][i]||'')}" maxlength="12" aria-label="${d} period ${i+1} slot"></td>`).join('')}</tr>`).join('')}</tbody></table></div>
+ <div class="actions"><button class="primary" data-tt-action="review-manual">Review subjects and times</button>
+ <button class="secondary" data-tt-action="close-manual">Cancel</button></div></section>`;
+}
+function ttManualSubjects(m){
+ const map=new Map();
+ for(let day=0;day<7;day++)for(let i=0;i<m.periods;i++){
+  const slot=String(m.cells[day][i]||'').trim().toUpperCase();if(!slot)continue;
+  if(!map.has(slot))map.set(slot,{slot,code:'',name:'',days:Array(7).fill(0),weekly:0,sessions:[]});
+  const s=map.get(slot);s.days[day]++;s.weekly++;
+  if(i===0||String(m.cells[day][i-1]||'').trim().toUpperCase()!==slot)
+   s.sessions.push({day:(day+1)%7,time:m.times[i]||''});
+ }
+ return [...map.values()];
+}
 function ttPanel(){
  const projects=profile().projects;
  if(!projects.length)return '<section class="panel tt-analysis"><h2>Timetable analysis</h2><p>Create a project and add subjects first.</p></section>';
@@ -65,16 +88,19 @@ function ttPanel(){
  <label>Lab batch (if applicable)<input id="ttBatch" value="${esc(ttBatch)}" placeholder="e.g. 2 or all"></label></div>
  <p class="source-note">For combined timetables, enter your section and lab batch before scanning. Use “all” only if every numbered batch applies to you.</p>
  <div class="actions"><button class="secondary" data-tt-action="scan" ${ttBusy||!profile().routineImage?'disabled':''}>${ttBusy?'Reading image…':'Scan timetable image'}</button></div>
+ <button class="secondary" data-tt-action="manual" ${ttBusy?'disabled':''}>Enter slot timetable manually</button>
  <p class="tt-message" role="status">${esc(ttMessage||(!profile().routineImage?'Add a class timetable image above to scan it.':'Review every count after scanning.'))}</p>
+ ${ttManualPanel()}
  ${ttText?`<details><summary>Recognized text</summary><pre>${esc(ttText)}</pre></details>`:''}
  ${ttDetected.length?`<div class="tt-review"><h3>Detected subjects</h3><p>Review names and weekday counts before adding them. Compare each week total with the timetable.</p>
- ${ttDetected.map((s,i)=>`<div class="tt-review-row"><label>Subject name<input data-tt-name="${i}" value="${esc(s.name)}"></label>
+ ${ttDetected.map((s,i)=>`<div class="tt-review-row">${s.slot?`<b>Slot ${esc(s.slot)}</b>`:''}<label>Subject name<input data-tt-name="${i}" value="${esc(s.name)}" placeholder="Enter subject name"></label>
  <label>Use subject<select data-tt-match="${i}"><option value="">Create new subject</option>${p.subjects.map(sub=>`<option value="${esc(sub.id)}" ${ttMatchSubject(s,p,plan)===sub.id?'selected':''}>${esc(sub.name)}</option>`).join('')}</select></label>
  <label>Course code<input data-tt-code="${i}" value="${esc(s.code||'')}"></label>
  <div class="tt-review-days">${ttDays.map((d,j)=>`<label>${d.slice(0,3)}<input type="number" min="0" max="99" data-tt-detected="${i}" data-day="${j}" value="${s.days[j]}"></label>`).join('')}</div>
  <details class="tt-alias" open><summary>Class start times</summary><div data-tt-sessions="${i}">${ttSessionFields(s,i)}</div>
  <button class="secondary" data-tt-action="add-time" data-index="${i}">Add another time</button></details>
  <small data-tt-review-total="${i}">${s.days.reduce((a,b)=>a+b,0)} counted / ${s.weekly||'?'} listed per week</small>
+ <button class="textbtn" data-tt-action="remove-subject" data-index="${i}">Remove from review</button>
  ${ttDetected.length>1?`<div class="actions"><select data-tt-merge-target="${i}" aria-label="Merge subject into"><option value="">Merge into another detected subject</option>
  ${ttDetected.map((other,j)=>j===i?'':`<option value="${j}">${esc(other.name)}</option>`).join('')}</select>
  <button class="secondary" data-tt-action="merge" data-index="${i}">Merge</button></div>`:''}</div>`).join('')}
@@ -151,7 +177,7 @@ function ttTimed(promise,ms){
 async function ttScan(){
  if(ttBusy||!profile().routineImage)return;
  const plan=ttDraft,p=profile().projects.find(x=>x.id===plan.project);if(!p)return;
- ttBusy=true;ttDetected=[];ttClearMissing=false;ttMessage='Reading timetable image…';render();
+ ttBusy=true;ttDetected=[];ttManual=null;ttClearMissing=false;ttMessage='Reading timetable image…';render();
  let worker;
  try{
   const image=await attachmentOp('readonly',profile().routineImage.id);if(!image)throw Error('Timetable image is missing. Upload it again.');
@@ -172,8 +198,15 @@ async function ttScan(){
    return (await ttTimed(worker.recognize(part,{}, {text:true,tsv:true}),90000)).data;
   }
   if(prepared){
-   const legend=await recognize(prepared.legend,'6');
+   let legend=await recognize(prepared.legend,'6');
    let subjects=ttReadLegend(legend.tsv,ttSection.trim());
+   // Preserve the original text when thresholding has removed small letters.
+   if(subjects.length<2){
+    const raw=await recognize(prepared.rawLegend,'6');
+    let retry=ttReadLegend(raw.tsv,ttSection.trim());
+    if(retry.length<2){const lines=ttReadLegendText(raw.text,ttSection.trim());if(lines.length>retry.length)retry=lines}
+    if(retry.length>subjects.length){legend=raw;subjects=retry}
+   }
    const unique=new Map();let ambiguous=false;
    for(const s of subjects){
     const old=unique.get(s.slot);
@@ -184,13 +217,30 @@ async function ttScan(){
    if(ambiguous){ttMessage='This timetable has different subjects for the same slot. Enter your section and scan again.';return}
    if(unique.size)subjects=[...unique.values()];
    if(subjects.length){
-    const grid=await recognize(prepared.grid,'11');
-    const read=ttReadSchedule(grid.tsv,subjects,prepared.geometry,ttBatch.trim().toLowerCase());
+    let grid=await recognize(prepared.grid,'11');
+    const original=JSON.parse(JSON.stringify(subjects)),batch=ttBatch.trim().toLowerCase();
+    let read=ttReadSchedule(grid.tsv,subjects,prepared.geometry,batch);
+    let matched=subjects.filter(s=>s.days.some(Boolean));
+    if(!read||matched.length<Math.ceil(subjects.length/2)){
+     const rawGrid=await recognize(prepared.rawGrid,'11');
+     const retry=JSON.parse(JSON.stringify(original));
+     const retryRead=ttReadSchedule(rawGrid.tsv,retry,prepared.geometry,batch);
+     const retryMatched=retry.filter(s=>s.days.some(Boolean));
+     if(retryRead&&retryMatched.length>matched.length){grid=rawGrid;subjects=retry;read=retryRead;matched=retryMatched}
+    }
+    const active=new Set(matched.flatMap(s=>s.days.map((n,i)=>n?i:-1).filter(i=>i>=0)));
+    if(!read||!matched.length||active.size<2||matched.length<Math.ceil(subjects.length/2)){
+     ttText=grid.text+'\n'+legend.text;
+     ttMessage='The image could not be matched reliably. Upload the original clear timetable, or enter its slots below.';
+     return;
+    }
+    subjects=matched;
     for(const s of subjects)if(!s.weekly)s.weekly=s.days.reduce((a,b)=>a+b,0);
     ttText=grid.text+'\n'+legend.text;ttDetected=subjects;
     const mismatches=subjects.filter(s=>s.days.reduce((a,b)=>a+b,0)!==s.weekly||!s.weekly).length;
-    ttMessage=!read?'Weekdays could not be located. Enter the daily counts below.':
+    ttMessage=!read?'Weekdays could not be located. Try the original image or enter slots manually.':
      subjects.some(s=>s.needsBatch)?'Numbered slots may identify lab batches. Enter your batch and scan again.':
+     matched.length<original.length?'Some slots could not be matched. Check missing subjects using manual slot entry.':
      mismatches?'Scan complete. Some counts need review before adding.':'Scan complete. Review names, times and daily counts before applying.';
     return;
    }
@@ -216,12 +266,22 @@ async function ttScan(){
    ttMessage='Review the matched subjects and counts before applying.';
   }
   else ttMessage='Weekday headings were not clear. Enter counts manually or try a clearer image.';
- }catch(e){ttMessage=(e?.message||'Could not scan this image.')+' You can still enter counts manually.'}
+ }catch(e){ttMessage=(e?.message||'Could not scan this image.')+' You can enter the slot timetable manually.'}
  finally{if(worker)await worker.terminate().catch(()=>{});ttBusy=false;render()}
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-tt-action]');if(!b)return;
  if(b.dataset.ttAction==='scan')return ttScan();
+ if(b.dataset.ttAction==='manual'){
+  ttDetected=[];ttManual={periods:8,times:[],cells:Array.from({length:7},()=>[])};render();return;
+ }
+ if(b.dataset.ttAction==='close-manual'){ttManual=null;render();return}
+ if(b.dataset.ttAction==='review-manual'){
+  const subjects=ttManual&&ttManualSubjects(ttManual);
+  if(!subjects?.length){toast('Enter at least one slot first.');return}
+  ttDetected=subjects;ttManual=null;ttMessage='Enter each slot’s subject name and review its periods and start times.';render();return;
+ }
+ if(b.dataset.ttAction==='remove-subject'){ttDetected.splice(+b.dataset.index,1);render();return}
  if(b.dataset.ttAction==='enable-notifications'){
   if(window.AttendXFiles?.requestNotifications){window.AttendXFiles.requestNotifications();return}
   if('Notification' in window)Notification.requestPermission().then(p=>toast(p==='granted'?'Notifications enabled.':'Notifications are not enabled.'));
@@ -281,6 +341,8 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{
  const t=e.target;if(!ttDraft)return;
+ if(ttManual&&t.dataset.manualCell!==undefined){const [d,i]=t.dataset.manualCell.split(',').map(Number);ttManual.cells[d][i]=t.value;return}
+ if(ttManual&&t.dataset.manualTime!==undefined){ttManual.times[+t.dataset.manualTime]=t.value;return}
  if(t.dataset.ttName!==undefined&&ttDetected[+t.dataset.ttName])ttDetected[+t.dataset.ttName].name=t.value;
  if(t.dataset.ttCode!==undefined&&ttDetected[+t.dataset.ttCode])ttDetected[+t.dataset.ttCode].code=t.value;
  if(t.id==='ttClearMissing')ttClearMissing=t.checked;
@@ -301,6 +363,9 @@ document.addEventListener('input',e=>{
  if(t.id==='ttEnd'){ttDraft.end=t.value;ttRefreshTotals()}
 });
 document.addEventListener('change',e=>{
+ if(e.target.id==='ttManualPeriods'&&ttManual){
+  ttManual.periods=Math.max(1,Math.min(16,Math.floor(Number(e.target.value)||1)));render();return;
+ }
  if(e.target.dataset.ttTimeDay!==undefined){
   const s=ttDetected[+e.target.dataset.ttTimeDay],v=s?.sessions?.[+e.target.dataset.session];if(v)v.day=Number(e.target.value);return;
  }

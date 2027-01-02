@@ -85,9 +85,35 @@ async function ttPrepareImages(blob){
    c.putImageData(img,0,0);return ttCanvasBlob(out);
   }
   const top=Math.max(0,grid[0]+2);
-  return {grid:await crop(top,grid[1]-1),legend:await crop(grid[1]+2,H),
+  const raw=document.createElement('canvas'),rawHeight=H-grid[1]-2,zoom=Math.min(2,3200/W);
+  raw.width=Math.round(W*zoom);raw.height=Math.round(rawHeight*zoom);
+  const rawCtx=raw.getContext('2d');rawCtx.imageSmoothingEnabled=true;
+  rawCtx.drawImage(canvas,0,grid[1]+2,W,rawHeight,0,0,raw.width,raw.height);
+  const rawGrid=document.createElement('canvas');rawGrid.width=W;rawGrid.height=grid[1]-1-top;
+  rawGrid.getContext('2d').drawImage(canvas,0,top,W,rawGrid.height,0,0,W,rawGrid.height);
+  return {grid:await crop(top,grid[1]-1),rawGrid:await ttCanvasBlob(rawGrid),legend:await crop(grid[1]+2,H),rawLegend:await ttCanvasBlob(raw),
    geometry:{pixels:p,width:W,height:H,top}};
  }finally{URL.revokeObjectURL(url)}
+}
+// Some OCR readers preserve table separators in text even when header boxes are lost.
+function ttReadLegendText(text,section=''){
+ if(!/subject\s*name/i.test(text||'')||!/\bslot\b/i.test(text||''))return [];
+ const result=[];
+ for(const line of String(text).split('\n')){
+  const parts=line.split('|').map(s=>s.trim()).filter(Boolean);
+  const sec=parts.findIndex(s=>/^(?:[A-Z](?:&[A-Z])?|[A-Z]\s*&\s*[A-Z])$/i.test(s));
+  if(sec<0||sec+3>=parts.length)continue;
+  const sectionValue=parts[sec].toUpperCase().replace(/\s/g,'');
+  if(section&&!sectionValue.split('&').includes(section.toUpperCase()))continue;
+  let slotIndex=-1;
+  for(let i=sec+3;i<parts.length;i++)if(/^[A-Z]$/.test(parts[i])){slotIndex=i;break}
+  if(slotIndex<0)continue;
+  const name=parts.slice(sec+2,slotIndex).join(' ').replace(/[~=]+/g,'').trim();
+  if(!/[a-z]{3}/i.test(name))continue;
+  result.push({slot:parts[slotIndex],section:sectionValue,name,
+   code:/^[a-z]{2,}[-]?\d{2,}$/i.test(parts[sec+1])?parts[sec+1]:'',weekly:0,days:Array(7).fill(0)});
+ }
+ return result;
 }
 function ttReadLegend(tsv,section=''){
  const words=ttWords(tsv),find=t=>words.filter(w=>ttNorm(w.text)===t).sort((a,b)=>a.y-b.y)[0];
@@ -98,19 +124,28 @@ function ttReadLegend(tsv,section=''){
  if(!subject||!anchor)return [];
  const headerY=Math.max(subject.cy,anchor.cy,faculty?.cy||0,period?.cy||0);
  const boundary=[faculty,period,code,slot].filter(w=>w&&w.x>subject.x).sort((a,b)=>a.x-b.x)[0]?.x||Infinity;
- const anchors=words.filter(w=>w.y>headerY+5&&Math.abs(w.cx-anchor.cx)<Math.max(anchor.w*1.3,25)&&/^[a-z0-9-]{1,20}$/i.test(w.text));
+ const near=(w,h)=>h&&Math.abs(w.cx-h.cx)<Math.max(h.w,25);
+ const candidates=words.filter(w=>w.y>headerY+5&&(
+  (near(w,code)&&/^[a-z]{2,}[-]?\d{2,}$/i.test(w.text))||
+  (near(w,slot)&&/^[A-Z]$/.test(w.text))));
+ const anchors=[];
+ for(const w of candidates.sort((a,b)=>a.y-b.y)){
+  if(!anchors.some(a=>Math.abs(a.cy-w.cy)<Math.max(a.h,w.h)*.65))anchors.push(w);
+ }
  const result=[];
  for(const n of anchors.sort((a,b)=>a.y-b.y)){
   const row=words.filter(w=>Math.abs(w.cy-n.cy)<Math.max(n.h,w.h)*.65);
-  const name=row.filter(w=>w.x>=subject.x-8&&w.x<boundary-8).sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ').replace(/[{}]/g,m=>m==='{'?'(':')');
-  if(!name||/total periods/i.test(name))continue;
+  const pad=Math.max(8,subject.h*.45);
+  const name=row.filter(w=>w.x>=subject.x-pad&&w.x<boundary-pad).sort((a,b)=>a.x-b.x).map(w=>w.text).join(' ').replace(/[{}]/g,m=>m==='{'?'(':')');
+  if(!/[a-z]{3}/i.test(name)||/total periods|faculty name|subject name/i.test(name))continue;
   const at=h=>h&&row.filter(w=>Math.abs(w.cx-h.cx)<Math.max(h.w*1.3,25))
    .sort((a,b)=>Math.abs(a.cx-h.cx)-Math.abs(b.cx-h.cx))[0]?.text;
   const count=period&&row.find(w=>w.x>=period.x-10&&/^\d{1,2}$/.test(w.text)&&+w.text>0&&+w.text<40);
   const rawSlot=at(slot)||(!code?n.text:'');
   const rowSection=(at(sec)||'').toUpperCase().replace(/[^A-Z0-9&]/g,'');
   if(section&&rowSection&&!rowSection.split('&').includes(section.toUpperCase()))continue;
-  result.push({slot:/^[a-z]$/i.test(rawSlot)?rawSlot.toUpperCase():'',code:at(code)||'',name,section:rowSection,
+  const rawCode=at(code)||'';
+  result.push({slot:/^[a-z]$/i.test(rawSlot)?rawSlot.toUpperCase():'',code:/^[a-z]{2,}[-]?\d{2,}$/i.test(rawCode)?rawCode:'',name,section:rowSection,
    weekly:count?+count.text:0,days:Array(7).fill(0)});
  }
  return result;
@@ -201,7 +236,7 @@ function ttReadDirect(tsv){
  const words=ttWords(tsv);
  const headers=[...new Map(words.filter(w=>Object.hasOwn(ttNames,ttNorm(w.text)))
   .map(w=>[ttNames[ttNorm(w.text)],w])).entries()];
- if(headers.length<2)return [];
+ if(headers.length<3)return [];
  const spread=k=>Math.max(...headers.map(([,w])=>w[k]))-Math.min(...headers.map(([,w])=>w[k]));
  const vertical=spread('cy')>=spread('cx'),axis=vertical?'cy':'cx';
  const clock=ttTimeHeaders(words,headers);
@@ -234,7 +269,7 @@ function ttReadDirect(tsv){
    const name=raw.replace(/^([A-Z])\s*\d{1,2}\s*[:.]?\s+/,'')
     .replace(/^[A-Z]\s+(?=[A-Za-z])/,'').replace(/^[|—–-]+|[|—–-]+$/g,'').trim();
    const codeOnly=raw.match(/^([A-Z])(?:\d{1,2})?[:.]?$/);
-   if((!/[a-z]{2}/i.test(name)&&!codeOnly)||/^(day|time|period|slot|subject|faculty)$/i.test(name))continue;
+   if(codeOnly||!/[a-z]{3}/i.test(name)||/^(day|time|period|slot|subject|faculty|extra|break|lunch)$/i.test(name))continue;
    const display=codeOnly?codeOnly[1]:name,id=ttNorm(display);if(!id)continue;
    if(!found.has(id))found.set(id,{slot:'',code:'',name:display,weekly:0,days:Array(7).fill(0),sessions:[]});
    const sub=found.get(id),n=multiplier?Math.min(12,+multiplier[2]):1;
@@ -242,5 +277,6 @@ function ttReadDirect(tsv){
    sub.sessions.push({day:(day+1)%7,time:ttClusterTime(cluster,clock)});
   }
  }
- return [...found.values()];
+ const result=[...found.values()];
+ return result.length>=2&&new Set(result.flatMap(s=>s.days.map((n,i)=>n?i:-1).filter(i=>i>=0))).size>=3?result:[];
 }
