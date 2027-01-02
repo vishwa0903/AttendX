@@ -152,7 +152,7 @@ function shell(){
  const active=['project','add-attendance','subject-overview'].includes(page)?'dashboard':page;
  return `<div class="app-shell"><aside><div class="topbrand"><div class="brand"><img class="brandmark" src="icon-192.png" alt="AttendX logo"><div>AttendX<small>PERSONAL TRACKER</small></div></div><button class="mobile-profile profile-trigger" data-action="profile-menu" aria-label="Profile" aria-expanded="false">${icon('user')}</button></div>
  ${email?`<div class="navlabel">WORKSPACE</div><nav>${[['dashboard','Dashboard'],['timetable','Time Table'],['history','History'],['calendar','Academic calendar'],['settings','Settings']].map(([id,label])=>`<button data-action="go-${id}" class="${active===id?'active':''}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>
- <div class="sidefoot"><button class="profile-trigger desktop-profile" data-action="profile-menu" aria-label="Profile" aria-expanded="false"><span class="avatar">${esc(email[0].toUpperCase())}</span><span class="account"><b>Profile</b><small>${esc(email)}</small></span></button></div>`:''}</aside><main id="main"></main></div>`;
+`:''}</aside><main id="main"></main></div>`;
 }
 function closeProfileMenu(){
  document.querySelector('#profileMenu')?.remove();
