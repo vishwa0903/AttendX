@@ -243,7 +243,10 @@ function dashboard(){
 function currentSubject(){return project()?.subjects.find(s=>s.id===subjectId)}
 function needClasses(s,target){
  if(!s.total)return 'Record attendance to calculate classes needed';
- if(100*s.present>=target*s.total)return `0 more classes needed to reach ${target}%`;
+ if(100*s.present>=target*s.total){
+  const n=Math.max(0,Math.floor((100*s.present-target*s.total)/target));
+  return n?`Can miss ${n} class${n===1?'':'es'} and stay at or above ${target}%`:`Can miss 0 classes at ${target}%`;
+ }
  if(target===100)return '100% cannot be reached after a missed class';
  const n=Math.max(0,Math.ceil((target*s.total-100*s.present)/(100-target)));
  return `Attend ${n} more class${n===1?'':'es'} in a row to reach ${target}%`;
@@ -259,7 +262,7 @@ function subjectCard(p,sub){
  <div class="tracker-top"><div class="mini-ring" style="--progress:${s.pct}%" ><b>${pct(s.pct)}</b></div>
  <div class="tracker-info"><button class="subject-link" data-action="subject-overview" data-id="${esc(sub.id)}">${esc(sub.name)}</button>
  <div class="tracker-badges"><span>Attended: ${s.present}</span><span class="missed">Missed: ${s.absent}</span><span class="required">Req.: ${target}%</span></div>
- <p class="${low?'target-warning':'subject-target'}">${esc(needClasses(s,target))}</p>
+ <p class="${low?'target-warning':s.total?'target-safe':'subject-target'}">${esc(needClasses(s,target))}</p>
  ${updated?`<p class="updated">Last updated: ${esc(updated)}</p>`:''}</div>
  <div class="tracker-tools">${btn(icon('calendar'),'subject-overview','tool-btn',`data-id="${esc(sub.id)}" aria-label="Attendance calendar"`)}${btn('Edit','edit-subject','tool-btn',`data-id="${esc(sub.id)}"`)}</div></div>
  <div class="quick-grid">${quick('Attended','attended',s.present)}${quick('Missed','missed',s.absent)}${quick('Required','required',target,'%')}</div></article>`;
