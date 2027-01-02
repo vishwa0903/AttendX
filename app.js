@@ -264,10 +264,13 @@ function subjectCard(p,sub){
  <div class="tracker-top"><div class="mini-ring" style="--progress:${s.pct}%" ><b>${pct(s.pct)}</b></div>
  <div class="tracker-info"><button class="subject-link" data-action="subject-overview" data-id="${esc(sub.id)}">${esc(sub.name)}</button>
  <div class="tracker-badges"><span>Attended: ${s.present}</span><span class="missed">Missed: ${s.absent}</span><span class="required">Req.: ${target}%</span></div>
- <p class="subject-target">${semesterTotal===null?'Save timetable counts to estimate semester classes':`Semester classes: ${semesterTotal} (estimated)`}</p>
  <p class="${low?'target-warning':s.total?'target-safe':'subject-target'}">${esc(needClasses(s,target))}</p>
  ${updated?`<p class="updated">Last updated: ${esc(updated)}</p>`:''}</div>
  <div class="tracker-tools">${btn(icon('calendar'),'subject-overview','tool-btn',`data-id="${esc(sub.id)}" aria-label="Attendance calendar"`)}${btn('Edit','edit-subject','tool-btn',`data-id="${esc(sub.id)}"`)}</div></div>
+ ${semesterTotal===null?'<p class="subject-target">Save timetable counts to see semester and remaining classes.</p>':`<div class="semester-metrics">
+ <div><small>Semester classes</small><strong>${semesterTotal}</strong></div>
+ <div class="remaining-metric"><small>Remaining classes</small><strong>${Math.max(0,semesterTotal-s.total)}</strong></div>
+ </div><p class="subject-target">Estimated from timetable · Remaining excludes attended and missed classes.</p>`}
  <div class="quick-grid">${quick('Attended','attended',s.present)}${quick('Missed','missed',s.absent)}${quick('Required','required',target,'%')}</div></article>`;
 }
 function projectPercentage(p){

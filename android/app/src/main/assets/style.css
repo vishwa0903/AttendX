@@ -377,3 +377,13 @@ img.brandmark{display:block;object-fit:cover;border-radius:12px;background:#071d
 
 .target-safe{font-size:12px;margin-top:6px;color:#8edcab}
 [data-theme="light"] .target-safe{color:#216b40}
+
+.semester-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}
+.semester-metrics>div{padding:10px 12px;border:1px solid #417955;border-radius:12px;background:#153d29;display:flex;align-items:center;justify-content:space-between;gap:6px}
+.semester-metrics small{font-size:12px;color:var(--muted)}
+.semester-metrics strong{font-size:20px;color:var(--text)}
+.semester-metrics .remaining-metric{border-color:#5ebe97;background:#195239}
+.semester-metrics .remaining-metric strong{color:#a7efc5}
+[data-theme="light"] .semester-metrics>div{background:#e2f3e9;border-color:#91bca0}
+[data-theme="light"] .semester-metrics .remaining-metric strong{color:#216b40}
+@media(max-width:480px){.semester-metrics>div{align-items:flex-start;flex-direction:column;padding:8px 10px}}
