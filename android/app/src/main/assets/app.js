@@ -12,6 +12,7 @@ function toggleTheme(){
  try{localStorage.setItem(themeKey,currentTheme)}catch{}
  closeProfileMenu();
  toast(currentTheme==='light'?'Light mode enabled':'Dark mode enabled');
+ if(page==='settings')render();
 }
 
 const app=document.querySelector('#app'), dialog=document.querySelector('#dialog');
@@ -109,6 +110,7 @@ function persist(){
 }
 function toast(message){const el=document.querySelector('#toast');el.textContent=message;el.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>el.style.display='none',2800)}
 const paths={
+ settings:'<path d="M9.5 3h5l.7 2.5 2 .9 2.3-1.2 2.5 4.3-1.8 1.8v2l1.8 1.8-2.5 4.3-2.3-1.2-2 .9-.7 2.5h-5l-.7-2.5-2-.9-2.3 1.2L2 15.1l1.8-1.8v-2L2 9.5l2.5-4.3 2.3 1.2 2-.9z"/><circle cx="12" cy="12.3" r="3"/>',
  timetable:'<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M9 9v12m6-12v12M3 15h18"/>',
  dashboard:'<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="14" y="3" width="7" height="8" rx="2"/><rect x="3" y="14" width="8" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
  history:'<path d="M3 12a9 9 0 1 0 3-7L3 8m0-5v5h5M12 7v5l4 2"/>',
@@ -149,7 +151,7 @@ function btn(label,action,kind='primary',extra=''){return `<button type="button"
 function shell(){
  const active=['project','add-attendance','subject-overview'].includes(page)?'dashboard':page;
  return `<div class="app-shell"><aside><div class="topbrand"><div class="brand"><img class="brandmark" src="icon-192.png" alt="AttendX logo"><div>AttendX<small>PERSONAL TRACKER</small></div></div><button class="mobile-profile profile-trigger" data-action="profile-menu" aria-label="Profile" aria-expanded="false">${icon('user')}</button></div>
- ${email?`<div class="navlabel">WORKSPACE</div><nav>${[['dashboard','Dashboard'],['timetable','Time Table'],['history','History'],['calendar','Academic calendar']].map(([id,label])=>`<button data-action="go-${id}" class="${active===id?'active':''}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>
+ ${email?`<div class="navlabel">WORKSPACE</div><nav>${[['dashboard','Dashboard'],['timetable','Time Table'],['history','History'],['calendar','Academic calendar'],['settings','Settings']].map(([id,label])=>`<button data-action="go-${id}" class="${active===id?'active':''}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>
  <div class="sidefoot"><button class="profile-trigger desktop-profile" data-action="profile-menu" aria-label="Profile" aria-expanded="false"><span class="avatar">${esc(email[0].toUpperCase())}</span><span class="account"><b>Profile</b><small>${esc(email)}</small></span></button></div>`:''}</aside><main id="main"></main></div>`;
 }
 function closeProfileMenu(){
@@ -565,11 +567,20 @@ function editTimetable(pid,sid){
  const sub=profile().projects.find(p=>p.id===pid)?.subjects.find(s=>s.id===sid);if(!sub)return;
  formDialog('Schedule · '+sub.name,routineFields(sub.routine),'Save schedule',fd=>{sub.routine=readRoutine(fd)});
 }
+function settingsPage(){
+ const row=(title,description,action,label)=>`<div class="settings-row"><div><b>${esc(title)}</b><small>${esc(description)}</small></div><button type="button" class="secondary" data-action="${action}">${esc(label)}</button></div>`;
+ return heading('PERSONAL / PREFERENCES','Settings','Manage your account, appearance and backups.')+
+ `<section class="panel settings-panel"><h2>Profile</h2>${row('Signed in as',email,'logout','Sign out')}</section>
+ <section class="panel settings-panel"><h2>Appearance</h2>${row('Theme','Current mode: '+(currentTheme==='light'?'Light':'Dark'),'toggle-theme',currentTheme==='light'?'Switch to dark mode':'Switch to light mode')}</section>
+ <section class="panel settings-panel"><h2>Data</h2>${row('Export data','Download your projects and attachments as a backup.','export-backup','Export data')}
+ ${row('Restore data','Import an AttendX backup file.','restore-backup','Restore data')}</section>
+ <p class="settings-credit">Developed by <strong>VISHWA</strong></p>`;
+}
 function render(){
  closeProfileMenu();
  if(!email){login();return}
  app.innerHTML=shell();
- document.querySelector('#main').innerHTML=page==='subject-overview'?subjectOverview():page==='add-attendance'?addAttendancePage():page==='project'?detail():page==='timetable'?timeTable():page==='history'?history():page==='calendar'?calendar():dashboard();
+ document.querySelector('#main').innerHTML=page==='settings'?settingsPage():page==='subject-overview'?subjectOverview():page==='add-attendance'?addAttendancePage():page==='project'?detail():page==='timetable'?timeTable():page==='history'?history():page==='calendar'?calendar():dashboard();
  if(page==='add-attendance')bindAttendance();
  if(page==='timetable'){loadRoutineImage();ttRefreshTotals()}
  const f=document.querySelector('#filter');if(f)f.onchange=()=>{filter=f.value;render()};
