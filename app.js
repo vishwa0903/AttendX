@@ -151,7 +151,8 @@ function btn(label,action,kind='primary',extra=''){return `<button type="button"
 function shell(){
  const active=['project','add-attendance','subject-overview'].includes(page)?'dashboard':page;
  return `<div class="app-shell"><aside><div class="topbrand"><div class="brand"><img class="brandmark" src="icon-192.png" alt="AttendX logo"><div>AttendX<small>PERSONAL TRACKER</small></div></div><button class="mobile-profile profile-trigger" data-action="profile-menu" aria-label="Profile" aria-expanded="false">${icon('user')}</button></div>
- ${email?`<div class="navlabel">WORKSPACE</div><nav>${[['dashboard','Dashboard'],['timetable','Time Table'],['history','History'],['calendar','Academic calendar'],['settings','Settings']].map(([id,label])=>`<button data-action="go-${id}" class="${active===id?'active':''}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>
+ ${email?`<div class="navlabel">WORKSPACE</div><nav>${[['dashboard','Dashboard'],['timetable','Time Table'],['history','History'],['calendar','Academic calendar'],['settings','Settings']].map(([id,label])=>`<button data-action="go-${id}" class="${id==='settings'?'settings-nav ':''}${active===id?'active':''}">${icon(id)}<span>${label}</span></button>`).join('')}</nav>
+ <div class="sidefoot"><button type="button" data-action="go-settings" class="side-settings ${active==='settings'?'active':''}">${icon('settings')}<span>Settings</span></button></div>
 `:''}</aside><main id="main"></main></div>`;
 }
 function closeProfileMenu(){
