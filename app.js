@@ -542,7 +542,7 @@ async function saveRoutineImage(file){
  catch(e){toast(e.message||'Could not save image.')}
 }
 function timeTable(){
- return heading('WORKSPACE','Time Table','Your class routine image.')+routineImagePanel();
+ return heading('WORKSPACE','Time Table','Your class routine image.')+routineImagePanel()+ttPanel();
 }
 function scheduleSubject(){
  const subjects=profile().projects.flatMap(p=>p.subjects.map(sub=>({p,sub})));
@@ -561,7 +561,7 @@ function render(){
  app.innerHTML=shell();
  document.querySelector('#main').innerHTML=page==='subject-overview'?subjectOverview():page==='add-attendance'?addAttendancePage():page==='project'?detail():page==='timetable'?timeTable():page==='history'?history():page==='calendar'?calendar():dashboard();
  if(page==='add-attendance')bindAttendance();
- if(page==='timetable')loadRoutineImage();
+ if(page==='timetable'){loadRoutineImage();ttRefreshTotals()}
  const f=document.querySelector('#filter');if(f)f.onchange=()=>{filter=f.value;render()};
 }
 function formDialog(title,fields,submit,callback,extra=''){

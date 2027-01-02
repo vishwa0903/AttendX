@@ -68,6 +68,15 @@ public class MainActivity extends Activity {
     }
 
     public class FileActions {
+        @JavascriptInterface public String ocrAsset(String name) {
+            if (!name.equals("worker-bundle.js") && !name.equals("eng.traineddata.gz")) return "";
+            try (java.io.InputStream in = getAssets().open("ocr/" + name);
+                 java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+                byte[] buffer = new byte[8192]; int count;
+                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
+                return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
         @JavascriptInterface public void saveExcel(String name, String encoded) {
             try {
                 byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
