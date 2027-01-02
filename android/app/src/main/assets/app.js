@@ -104,7 +104,6 @@ const profile=()=>profiles[email]||{projects:[],target:75};
 const project=()=>profile().projects.find(p=>p.id===projectId);
 function persist(){
  const saved=write('attendly-projects-v1',profiles);
- if(saved)syncNativeReminders();
  if(saved&&email&&window.attendlyBackend)window.queueRemoteProfile(email,profiles[email]);
  return saved;
 }
@@ -600,7 +599,6 @@ function stepper(label,name,value,min,max,suffix=''){
 const weekdays=[[1,'Monday'],[2,'Tuesday'],[3,'Wednesday'],[4,'Thursday'],[5,'Friday'],[6,'Saturday'],[0,'Sunday']];
 function routineSlots(r){
  if(r?.slots)return r.slots;
- if(r?.sessions)return Object.fromEntries(r.sessions.map(v=>[v.day,v.time]));
  return Object.fromEntries((r?.days||[]).map(d=>[d,r.time||'09:00']));
 }
 function routineFields(r=null){
@@ -608,30 +606,18 @@ function routineFields(r=null){
  return `<div class="routine-section"><div class="field-title">Weekly schedule for reminders</div>
  <details class="routine-box" open><summary><span class="routine-symbol">◷</span><span><b>Routine</b><small class="reminder-caption">${reminderCaption(reminder)}</small></span><span class="routine-chevron">▾</span></summary>
  <label class="reminder-select">Reminder time<select name="reminder">${[[0,'No reminder'],[15,'15 minutes before'],[30,'30 minutes before'],[60,'1 hour before']].map(([v,l])=>`<option value="${v}" ${v===reminder?'selected':''}>${l}</option>`).join('')}</select></label>
- ${r?.sessions?`<div class="routine-rows" id="routineSessions">${r.sessions.map(v=>routineSessionRow(v)).join('')}</div>
- <button type="button" class="secondary" data-action="add-routine-session">Add class time</button>`:`
  <div class="routine-rows">${weekdays.filter(([d])=>d!==0||slots[0]).map(([d,label])=>`
  <div class="routine-row"><span>${label}</span>
  <button type="button" class="set-time" data-action="set-time" data-day="${d}" ${slots[d]?'hidden':''}>Set time</button>
  <div class="time-control" ${slots[d]?'':'hidden'}><input type="time" name="slot-${d}" value="${esc(slots[d]||'')}" aria-label="${label} class time">
- <button type="button" class="clear-time" data-action="clear-time" data-day="${d}" aria-label="Remove ${label} time">×</button></div></div>`).join('')}</div>`}
- <button type="button" class="secondary" data-action="enable-reminders">Enable notifications</button>
- <p class="fine">Phone reminders can appear when AttendX is closed. Browser reminders require AttendX to be open.</p></details></div>`;
-}
-function routineSessionRow(v={day:1,time:''}){
- return `<div class="routine-row"><select name="sessionDay" aria-label="Class weekday">${weekdays.map(([d,l])=>`<option value="${d}" ${d===v.day?'selected':''}>${l}</option>`).join('')}</select>
- <input type="time" name="sessionTime" value="${esc(v.time||'')}" aria-label="Class time">
- <button type="button" class="textbtn" data-action="remove-routine-session">Remove</button></div>`;
+ <button type="button" class="clear-time" data-action="clear-time" data-day="${d}" aria-label="Remove ${label} time">×</button></div></div>`).join('')}</div>
+ <button type="button" class="secondary" data-action="enable-reminders">Enable browser notifications</button>
+ <p class="fine">Reminders appear while AttendX is open. Browser notifications depend on permission and browser support.</p></details></div>`;
 }
 function reminderCaption(minutes){
  return minutes?'Reminder '+(minutes===60?'1 hour':minutes+' minutes')+' before':'No reminder';
 }
 function readRoutine(fd){
- if(fd.has('sessionDay')){
-  const days=fd.getAll('sessionDay'),times=fd.getAll('sessionTime');
-  const sessions=days.map((d,i)=>({day:Number(d),time:times[i]})).filter(v=>/^\d{2}:\d{2}$/.test(v.time||''));
-  return sessions.length?{sessions,reminder:Number(fd.get('reminder'))}:null;
- }
  const slots={};
  for(const [day] of weekdays){const time=fd.get('slot-'+day);if(time&&/^\d{2}:\d{2}$/.test(time))slots[day]=time}
  return Object.keys(slots).length?{slots,reminder:Number(fd.get('reminder'))}:null;
@@ -772,9 +758,12 @@ function subjectWorkbook(p,sub){
 }
 function downloadSubjectExcel(projectId,subjectId){
  const p=profile().projects.find(p=>p.id===projectId),sub=p?.subjects.find(s=>s.id===subjectId);if(!sub)return;
- const bytes=subjectWorkbook(p,sub),url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
- const cleanName=(value,fallback)=>String(value).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim()||fallback;
- a.href=url;a.download=cleanName(p.name,'project')+'.'+cleanName(sub.name,'subject')+'.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ const bytes=subjectWorkbook(p,sub);
+ const name=sub.name.replace(/[\\/:*?"<>|]/g,'_').trim()||'subject';
+ if(window.AttendXFiles){let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+ window.AttendXFiles.saveExcel(name+'-attendance.xlsx',btoa(binary));return}
+ const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
+ a.href=url;a.download=name+'-attendance.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-action]');if(!b)return;
@@ -785,7 +774,7 @@ document.addEventListener('click',e=>{
  if(a==='toggle-theme')return toggleTheme();
  if(a==='export-backup')return exportBackup();
  if(a==='restore-backup')return showRestore();
- if(a==='logout'){closeProfileMenu();email='';syncNativeReminders();write('attendly-current-v1','');try{localStorage.removeItem('attendly-student-email-v1')}catch{}page='login';render();return}
+ if(a==='logout'){closeProfileMenu();email='';write('attendly-current-v1','');try{localStorage.removeItem('attendly-student-email-v1')}catch{}page='login';render();return}
  if(a==='delete-subject'){
   const p=project(),sub=p?.subjects.find(s=>s.id===b.dataset.id);if(!p||!sub)return;
   if(!confirm(`Delete “${sub.name}” and all its attendance records and routine? This cannot be undone.`))return;
@@ -810,10 +799,7 @@ document.addEventListener('click',e=>{
   set.hidden=true;control.hidden=false;input.focus();
   try{if(input.showPicker)input.showPicker()}catch{} return
  }
- if(a==='add-routine-session'){document.querySelector('#routineSessions')?.insertAdjacentHTML('beforeend',routineSessionRow());return}
- if(a==='remove-routine-session'){b.closest('.routine-row')?.remove();return}
  if(a==='enable-reminders'){
-  if(window.AttendXFiles?.requestNotifications){window.AttendXFiles.requestNotifications();return}
   if(!('Notification' in window)){toast('Browser notifications are unavailable. In-app reminders still work.');return}
   Notification.requestPermission().then(permission=>toast(permission==='granted'?'Browser notifications enabled.':'In-app reminders remain available.')).catch(()=>toast('In-app reminders remain available.'));
   return
@@ -903,44 +889,15 @@ document.addEventListener('click',e=>{
 });
 render();
 
-function routineSessions(r){
- if(r?.sessions)return r.sessions;
- return Object.entries(routineSlots(r)).map(([day,time])=>({day:Number(day),time}));
-}
-// Send dated reminders to the phone so they can run with the app closed.
-function syncNativeReminders(){
- if(!window.AttendXFiles?.setReminders)return;
- const entries=[],now=new Date(),last=new Date(now);last.setDate(last.getDate()+366);
- if(email)for(const p of profile().projects){
-  const plan=profile().timetablePlans?.[p.id],holidays=new Set(plan?.holidays||[]);
-  for(const sub of p.subjects){
-   const r=sub.routine;if(!r?.reminder)continue;
-   for(let d=new Date(now.getFullYear(),now.getMonth(),now.getDate());d<=last;d.setDate(d.getDate()+1)){
-    const date=key(d);
-    if(plan&&(date<plan.start||date>plan.end||holidays.has(date)||(plan.calendar!=='custom'&&!workingNumber(date))))continue;
-    for(const v of routineSessions(r)){
-     if(v.day!==d.getDay()||!/^\d{2}:\d{2}$/.test(v.time||''))continue;
-     const [h,m]=v.time.split(':').map(Number),start=new Date(d.getFullYear(),d.getMonth(),d.getDate(),h,m);
-     const at=+start-Number(r.reminder)*60000;if(at<=+now)continue;
-     entries.push({id:[p.id,sub.id,date,v.time].join('|'),at,title:sub.name,body:'Starts at '+v.time+' · '+p.name});
-    }
-   }
-  }
- }
- try{window.AttendXFiles.setReminders(JSON.stringify(entries))}catch{}
-}
-// Browser reminders run while the tracker is open.
+// Weekly reminders run while the tracker is open.
 function checkRoutines(){
- if(!email||window.AttendXFiles?.setReminders)return;
+ if(!email)return;
  const now=new Date(),seen=read('attendly-reminder-seen-v1',{});
  for(const p of profile().projects)for(const sub of p.subjects){
-  const r=sub.routine;if(!r?.reminder)continue;
-  const plan=profile().timetablePlans?.[p.id],date=key(now);
-  if(plan&&(date<plan.start||date>plan.end||(plan.holidays||[]).includes(date)||(plan.calendar!=='custom'&&!workingNumber(date))))continue;
-  for(const {day,time} of routineSessions(r)){
-  if(day!==now.getDay()||!time||!/^\d{2}:\d{2}$/.test(time))continue;
+  const r=sub.routine,time=routineSlots(r)[now.getDay()];
+  if(!r?.reminder||!time||!/^\d{2}:\d{2}$/.test(time))continue;
   const [h,m]=time.split(':').map(Number),start=new Date(now.getFullYear(),now.getMonth(),now.getDate(),h,m);
-  const until=(start-now)/60000,token=[email,p.id,sub.id,key(now),time].join('|');
+  const until=(start-now)/60000,token=[email,p.id,sub.id,key(now)].join('|');
   if(until<=r.reminder&&until>0&&!seen[token]){
    seen[token]=true;write('attendly-reminder-seen-v1',seen);
    const message=sub.name+' starts at '+time+' · '+p.name;
@@ -952,10 +909,8 @@ function checkRoutines(){
     }catch{}
    }
   }
-  }
  }
 }
-syncNativeReminders();
 setInterval(checkRoutines,30000);
 
 document.addEventListener('change',e=>{
