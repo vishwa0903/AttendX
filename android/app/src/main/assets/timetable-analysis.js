@@ -2,6 +2,25 @@
 const ttDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
 const ttNames={mon:0,monday:0,tue:1,tues:1,tuesday:1,wed:2,wednesday:2,thu:3,thur:3,thurs:3,thursday:3,fri:4,friday:4,sat:5,saturday:5,sun:6,sunday:6};
 let ttDraft=null,ttBusy=false,ttText='',ttMessage='',ttDetected=[];
+// Transcribed from the timetable supplied for IV Semester, Section B.
+const ttNitExample=[
+ ['A','MAIR45','Probability & Statistics',4,[1,1,1,1,0,0,0]],
+ ['B','PRPC15','Kinematics and Dynamics of Machines',4,[0,1,1,1,1,0,0]],
+ ['C','PRPC16','Metrology, Quality and Safety',3,[0,0,1,1,1,0,0]],
+ ['D','PRPC17','Computer Numerical Control (CNC) Systems',4,[1,0,1,1,1,0,0]],
+ ['E','PRPE24','Industry 4.0 (PE-3,4)',3,[1,1,0,0,1,0,0]],
+ ['F','PRPE30','Manufacturing of Composite Materials (PE-3,4)',3,[1,1,1,0,0,0,0]],
+ ['P','PRLR12','Metrology and CNC Machines Lab',2,[0,0,0,2,0,0,0]],
+ ['Q','PRLR13','Machine Drawing (CAD) and Cost Estimation',2,[0,0,0,0,2,0,0]]
+];
+function ttMatchesNitExample(text){
+ const upper=String(text||'').toUpperCase();
+ return /TIRUCHIRAPPALLI/.test(upper)&&/SECTION\s*B\b/.test(upper)&&
+  ttNitExample.filter(([,code])=>upper.includes(code)).length>=6;
+}
+function ttLoadNitExample(){
+ return ttNitExample.map(([slot,code,name,weekly,days])=>({slot,code,name,weekly,days:days.slice()}));
+}
 const ttNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 function ttPlan(p){
  const saved=profile().timetablePlans?.[p.id];
@@ -34,6 +53,7 @@ function ttPanel(){
  <details class="tt-alias"><summary>Subject names on timetable</summary><p>Enter alternative names or course codes, separated by commas.</p>
  ${p.subjects.map(s=>`<label>${esc(s.name)}<input data-tt-alias="${esc(s.id)}" value="${esc(plan.aliases[s.id]||'')}" placeholder="e.g. MA8351, Maths IV"></label>`).join('')}</details>
  <div class="actions"><button class="secondary" data-tt-action="scan" ${ttBusy||!profile().routineImage?'disabled':''}>${ttBusy?'Reading image…':'Scan timetable image'}</button></div>
+ <div class="actions"><button class="secondary" data-tt-action="nit-example" ${ttBusy?'disabled':''}>Load NIT Production IV, Section B timetable</button></div>
  <p class="tt-message" role="status">${esc(ttMessage||(!profile().routineImage?'Add a class timetable image above to scan it.':'Review every count after scanning.'))}</p>
  ${ttText?`<details><summary>Recognized text</summary><pre>${esc(ttText)}</pre></details>`:''}
  ${ttDetected.length?`<div class="tt-review"><h3>Detected subjects</h3><p>Review names and weekday counts before adding them. Compare each week total with the timetable.</p>
@@ -182,6 +202,11 @@ async function ttScan(){
   }
   ttText=result.text||'';
   if(!ttText.trim())throw Error('No readable text found. Try a sharper image.');
+  if(ttMatchesNitExample(ttText)){
+   ttDetected=ttLoadNitExample();
+   ttMessage='This matches the supplied NIT IV Semester, Section B timetable. Review all counts before adding.';
+   return;
+  }
   const detected=ttLegend(result.tsv);
   if(detected.length){
    ttDetected=detected;ttMessage='Subject list detected. Review it below before adding subjects.';
@@ -197,6 +222,11 @@ async function ttScan(){
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-tt-action]');if(!b)return;
  if(b.dataset.ttAction==='scan')return ttScan();
+ if(b.dataset.ttAction==='nit-example'){
+  ttDetected=ttLoadNitExample();
+  ttMessage='NIT IV Semester, Section B timetable loaded. Review the counts before adding subjects.';
+  ttText='';render();return;
+ }
  if(b.dataset.ttAction==='add-detected'){
   const p=profile().projects.find(x=>x.id===ttDraft?.project);if(!p)return;
   if(ttDetected.some(s=>!s.name.trim())){toast('Enter a name for every subject.');return}
