@@ -1,17 +1,20 @@
 // Timetable recognition and semester estimates. Counts remain editable.
 const ttDays=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+const TT_ATTENDANCE_CLOSE='2027-04-21';
 const ttNames={mon:0,monday:0,tue:1,tues:1,tuesday:1,wed:2,wednesday:2,thu:3,thur:3,thurs:3,thursday:3,fri:4,friday:4,sat:5,saturday:5,sun:6,sunday:6};
 let ttDraft=null,ttBusy=false,ttText='',ttMessage='',ttDetected=[];
 const ttNorm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 function ttPlan(p){
  const saved=profile().timetablePlans?.[p.id];
- return {project:p.id,start:saved?.start||'2027-01-04',end:saved?.end||'2027-05-21',
+ return {project:p.id,start:saved?.start&&saved.start<=TT_ATTENDANCE_CLOSE?saved.start:'2027-01-04',
+  end:saved?.end&&saved.end<=TT_ATTENDANCE_CLOSE?saved.end:TT_ATTENDANCE_CLOSE,
   counts:JSON.parse(JSON.stringify(saved?.counts||{})),aliases:{...(saved?.aliases||{})}};
 }
 function ttWorkingCounts(start,end){
  const result=Array(7).fill(0);
+ if(end>TT_ATTENDANCE_CLOSE)end=TT_ATTENDANCE_CLOSE;
  if(!/^2027-\d\d-\d\d$/.test(start)||!/^2027-\d\d-\d\d$/.test(end)||start>end)return result;
- for(let d=new Date(start+'T12:00:00');key(d)<=end&&key(d)<='2027-07-31';d.setDate(d.getDate()+1)){
+ for(let d=new Date(start+'T12:00:00');key(d)<=end;d.setDate(d.getDate()+1)){
   if(workingNumber(key(d)))result[(d.getDay()+6)%7]++;
  }
  return result;
@@ -29,8 +32,8 @@ function ttPanel(){
  return `<section class="panel tt-analysis"><h2>Timetable analysis</h2>
  <p>Scan your timetable, review classes per weekday and estimate the semester total.</p>
  <div class="tt-fields"><label>Project<select id="ttProject">${projects.map(x=>`<option value="${esc(x.id)}" ${x.id===p.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
- <label>Semester starts<input id="ttStart" type="date" min="2027-01-01" max="2027-07-31" value="${esc(plan.start)}"></label>
- <label>Semester ends<input id="ttEnd" type="date" min="2027-01-01" max="2027-07-31" value="${esc(plan.end)}"></label></div>
+ <label>Semester starts<input id="ttStart" type="date" min="2027-01-01" max="${TT_ATTENDANCE_CLOSE}" value="${esc(plan.start)}"></label>
+ <label>Attendance closes<input id="ttEnd" type="date" min="2027-01-01" max="${TT_ATTENDANCE_CLOSE}" value="${esc(plan.end)}"></label></div>
  <details class="tt-alias"><summary>Subject names on timetable</summary><p>Enter alternative names or course codes, separated by commas.</p>
  ${p.subjects.map(s=>`<label>${esc(s.name)}<input data-tt-alias="${esc(s.id)}" value="${esc(plan.aliases[s.id]||'')}" placeholder="e.g. MA8351, Maths IV"></label>`).join('')}</details>
  <div class="actions"><button class="secondary" data-tt-action="scan" ${ttBusy||!profile().routineImage?'disabled':''}>${ttBusy?'Reading image…':'Scan timetable image'}</button></div>
@@ -44,18 +47,24 @@ function ttPanel(){
  <button class="primary" data-tt-action="add-detected">Add detected subjects</button></div>`:''}
  <div class="tt-table-wrap"><table class="tt-table"><thead><tr><th>Subject</th>${ttDays.map(d=>`<th>${d.slice(0,3)}</th>`).join('')}<th>Week</th><th>Semester</th></tr></thead>
  <tbody>${p.subjects.map(s=>`<tr><th>${esc(s.name)}</th>${ttDays.map((d,i)=>`<td><input type="number" min="0" max="99" aria-label="${esc(s.name)} ${d}" data-tt-count="${esc(s.id)}" data-day="${i}" value="${plan.counts[s.id]?.[i]||0}"></td>`).join('')}
- <td data-tt-week="${esc(s.id)}"></td><td data-tt-total="${esc(s.id)}"></td></tr>`).join('')}</tbody></table></div>
- <p class="source-note">Uses numbered working days in the supplied January 2027 academic calendar. Holidays are excluded. Counts are class sessions per day; adjust labs and any scan errors manually.</p>
+ <td data-tt-week="${esc(s.id)}"></td><td data-tt-total="${esc(s.id)}"></td></tr>`).join('')}</tbody>
+ <tfoot><tr><th>Total</th><td colspan="7"></td><td data-tt-sum-week></td><td data-tt-sum-total></td></tr></tfoot></table></div>
+ <p class="source-note">The NIT calendar closes class work and submits final attendance on April 21, 2027. Counts include that numbered day and exclude holidays. Choose April 20 if no classes are held on April 21. Lab periods count individually.</p>
  <button class="primary" data-tt-action="save">Save calculation</button></section>`;
 }
 function ttRefreshTotals(){
  if(!ttDraft)return;
  const p=profile().projects.find(x=>x.id===ttDraft.project);if(!p)return;
+ let sumWeek=0,sumTotal=0;
  for(const s of p.subjects){
   const [week,total]=ttTotals(s,ttDraft);
+  sumWeek+=week;sumTotal+=total;
   for(const el of document.querySelectorAll('[data-tt-week]'))if(el.dataset.ttWeek===s.id)el.textContent=week;
   for(const el of document.querySelectorAll('[data-tt-total]'))if(el.dataset.ttTotal===s.id)el.textContent=total;
  }
+ const weekEl=document.querySelector('[data-tt-sum-week]'),totalEl=document.querySelector('[data-tt-sum-total]');
+ if(weekEl)weekEl.textContent=sumWeek;
+ if(totalEl)totalEl.textContent=sumTotal;
 }
 function ttParse(tsv,p,plan){
  const words=String(tsv||'').split('\n').slice(1).map(row=>{
@@ -233,7 +242,7 @@ document.addEventListener('click',e=>{
   render();return;
  }
  if(b.dataset.ttAction==='save'){
-  if(!ttDraft||ttDraft.start>ttDraft.end||ttDraft.start<'2027-01-01'||ttDraft.end>'2027-07-31'){toast('Choose a valid range within January–July 2027.');return}
+  if(!ttDraft||!ttDraft.start||!ttDraft.end||ttDraft.start>ttDraft.end||ttDraft.start<'2027-01-01'||ttDraft.end>TT_ATTENDANCE_CLOSE){toast('Choose a valid range ending by April 21, 2027.');return}
   const current=profile();current.timetablePlans||={};current.timetablePlans[ttDraft.project]=JSON.parse(JSON.stringify(ttDraft));
   toast(persist()?'Calculation saved.':'Could not save calculation.');
  }
